@@ -431,7 +431,20 @@ class Blink:
                     raise KeyError
                 videos.extend(result)
             except (KeyError, TypeError):
-                _LOGGER.info("No videos found on page %s. Exiting.", page)
+                if isinstance(response, dict) and "media" in response:
+                    _LOGGER.info("No videos found on page %s. Exiting.", page)
+                elif isinstance(response, dict):
+                    # An error reply or a changed format, not an empty list.
+                    detail = {
+                        k: response[k] for k in ("message", "code") if k in response
+                    }
+                    _LOGGER.warning(
+                        "Unexpected video list response on page %s: %s",
+                        page,
+                        detail or f"keys {sorted(response)}",
+                    )
+                else:
+                    _LOGGER.warning("No video list response on page %s.", page)
                 break
         return videos
 
