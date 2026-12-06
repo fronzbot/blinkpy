@@ -5,6 +5,8 @@ import string
 import os
 import logging
 import datetime
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from json import dumps
 import traceback
 import aiohttp
@@ -477,8 +479,9 @@ class BlinkCamera:
         )
         return LiveViewSessionInfo.from_response(response)
 
-    async def liveview(self) -> BlinkLiveStream:
-        """Start a LiveView session usable as an async context manager.
+    @asynccontextmanager
+    async def liveview(self) -> AsyncIterator[BlinkLiveStream]:
+        """Start a LiveView session and close it on exit.
 
         Example::
 
@@ -486,7 +489,8 @@ class BlinkCamera:
                 async for chunk in stream.iter_mpegts():
                     ...
         """
-        return await self.init_livestream()
+        async with await self.init_livestream() as stream:
+            yield stream
 
     async def init_livestream(self):
         """Initialize livestream."""

@@ -10,7 +10,7 @@ from blinkpy import api
 
 _LOGGER = logging.getLogger(__name__)
 
-# IMMI wire protocol constants (see research notes, verified live).
+# IMMI wire protocol constants.
 _IMMI_HEADER_LEN = 9
 _TS_SYNC_BYTE = 0x47
 _SERIAL_MAX_LENGTH = 16
@@ -69,6 +69,7 @@ class LiveViewSessionInfo:
             is_multi_client=bool(
                 _first(
                     response,
+                    "is_mclv",
                     "is_multi_client_live_view",
                     "isMultiClientLiveViewSession",
                     default=False,
@@ -102,6 +103,8 @@ class BlinkLiveStream:
         self.target_reader = None
         self.target_writer = None
         self._closed = False
+        self._command_done = False
+        self._tasks = []
 
     def add_auth_header_string_field(self, auth_header, field_string, max_length):
         """Add string field to authentication header."""
@@ -251,8 +254,10 @@ class BlinkLiveStream:
                     ...
         """
         await self.auth()
-        sender = asyncio.create_task(self.send())
-        poller = asyncio.create_task(self.poll())
+        self._tasks = [
+            asyncio.create_task(self.send()),
+            asyncio.create_task(self.poll()),
+        ]
         try:
             # NOTE: do not exit when the poller finishes; only EOF (or
             # cancellation) ends iteration. poll() marks command/done itself.
@@ -268,25 +273,37 @@ class BlinkLiveStream:
                 yield payload
                 await asyncio.sleep(0)
         finally:
-            sender.cancel()
-            poller.cancel()
+            await self._cancel_tasks()
             await self.aclose()
+
+    async def _cancel_tasks(self):
+        """Cancel the background tasks and wait for them to finish."""
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def _mark_command_done(self):
+        """Mark the LiveView command done, once per session."""
+        if self._command_done:
+            return
+        response = await api.request_command_done(
+            self.camera.sync.blink, self.camera.network_id, self.command_id
+        )
+        self._command_done = True
+        _LOGGER.debug("Command done response: %s", response)
 
     async def aclose(self):
         """Close target connection and mark the LiveView command done."""
         if self._closed:
             return
         self._closed = True
+        await self._cancel_tasks()
         try:
             if self.target_writer and not self.target_writer.is_closing():
                 self.target_writer.close()
         finally:
             try:
-                await api.request_command_done(
-                    self.camera.sync.blink,
-                    self.camera.network_id,
-                    self.command_id,
-                )
+                await self._mark_command_done()
             except Exception:
                 _LOGGER.debug("command/done failed", exc_info=True)
             self.stop()
@@ -487,10 +504,7 @@ class BlinkLiveStream:
             _LOGGER.exception("Error while polling command API")
         finally:
             _LOGGER.debug("Done polling command API")
-            response = await api.request_command_done(
-                self.camera.sync.blink, self.camera.network_id, self.command_id
-            )
-            _LOGGER.debug("Done polling response: %s", response)
+            await self._mark_command_done()
 
     def stop(self):
         """Stop the stream."""

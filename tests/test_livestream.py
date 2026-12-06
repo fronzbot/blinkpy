@@ -907,6 +907,12 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
         self.assertEqual(info.polling_interval, 1)
         self.assertFalse(info.is_multi_client)
 
+    def test_session_info_is_mclv(self, mock_resp):
+        """Test multi-client flag is read from is_mclv."""
+        response = dict(self.livestream_response, is_mclv=True)
+        info = LiveViewSessionInfo.from_response(response)
+        self.assertTrue(info.is_multi_client)
+
     async def test_context_manager_closes(self, mock_resp):
         """Test async context manager guarantees teardown."""
         with mock.patch.object(
@@ -969,3 +975,60 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
         ):
             chunks = [chunk async for chunk in self.livestream.iter_mpegts()]
         self.assertEqual(chunks, [good_payload])
+
+    def _start_fake_session(self):
+        """Give the livestream a real reader holding one video packet."""
+        payload = bytes([0x47] + [0x00] * 187)
+        reader = asyncio.StreamReader()
+        reader.feed_data(bytes([0x00, 0, 0, 0, 1, 0, 0, 0, 188]) + payload)
+        writer = mock.Mock()
+        writer.is_closing.return_value = False
+        writer.drain = mock.AsyncMock()
+        self.livestream.target_reader = reader
+        self.livestream.target_writer = writer
+        return payload
+
+    @mock.patch("blinkpy.api.request_command_status")
+    @mock.patch("blinkpy.api.request_command_done")
+    async def test_iter_mpegts_waits_for_tasks(self, mock_done, mock_status, mock_resp):
+        """Test closing iter_mpegts waits for its tasks and sends done once."""
+        payload = self._start_fake_session()
+        mock_status.return_value = self.command_status_response
+        before = asyncio.all_tasks()
+        with mock.patch.object(self.livestream, "auth", new_callable=mock.AsyncMock):
+            stream = self.livestream.iter_mpegts()
+            self.assertEqual(await anext(stream), payload)
+            await asyncio.sleep(0.01)
+            self.assertEqual(len(asyncio.all_tasks() - before), 2)
+            await stream.aclose()
+        self.assertEqual(asyncio.all_tasks() - before, set())
+        mock_done.assert_awaited_once()
+
+    @mock.patch("blinkpy.api.request_command_status")
+    @mock.patch("blinkpy.api.request_command_done")
+    async def test_aclose_stops_unfinished_iteration(
+        self, mock_done, mock_status, mock_resp
+    ):
+        """Test leaving the context stops tasks of a half-read iterator."""
+        self._start_fake_session()
+        mock_status.return_value = self.command_status_response
+        before = asyncio.all_tasks()
+        with mock.patch.object(self.livestream, "auth", new_callable=mock.AsyncMock):
+            async with self.livestream as session:
+                stream = session.iter_mpegts()
+                await anext(stream)
+                await asyncio.sleep(0.01)
+            self.assertEqual(asyncio.all_tasks() - before, set())
+            await stream.aclose()
+        mock_done.assert_awaited_once()
+
+    @mock.patch("blinkpy.api.request_command_done")
+    async def test_aclose_retries_failed_done(self, mock_done, mock_resp):
+        """Test aclose sends done again when the poller's attempt failed."""
+        self.livestream.target_reader = asyncio.StreamReader()
+        self.livestream.target_reader.feed_eof()
+        mock_done.side_effect = [Exception("done failed"), None]
+        with self.assertRaises(Exception):
+            await self.livestream.poll()
+        await self.livestream.aclose()
+        self.assertEqual(mock_done.await_count, 2)
