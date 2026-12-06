@@ -299,8 +299,11 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         self.assertTrue(await self.blink.set_status())
 
     @mock.patch("blinkpy.blinkpy.api.request_videos")
-    async def test_download_videos_skip_watched(self, mock_req):
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_skip_watched(self, mock_isfile, mock_req):
         """Test download_videos skips watched clips when skip_watched=True."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
         mock_req.return_value = {
             "media": [
                 {
@@ -319,16 +322,17 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
                 },
             ]
         }
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
         with (
             mock.patch.object(
                 self.blink, "do_http_get", new_callable=mock.AsyncMock
             ) as mock_dl,
-            mock.patch(
-                "blinkpy.blinkpy.aiofiles.ospath.isfile",
-                new_callable=mock.AsyncMock,
-                return_value=False,
-            ),
-            mock.patch("blinkpy.blinkpy.aiofiles.open"),
+            mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
         ):
             mock_dl.return_value.read = mock.AsyncMock(return_value=b"video")
             await self.blink.download_videos(
