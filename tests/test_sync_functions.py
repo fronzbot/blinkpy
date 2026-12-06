@@ -68,6 +68,7 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
             [{"clip": "/foo/bar.mp4", "time": "1990-01-01T00:00:00+00:00"}],
         )
         self.assertEqual(sync_module.motion, {"foo": True})
+        self.assertIn("start_time=1970-01-01", mock_resp.call_args.kwargs["url"])
         mock_resp.return_value = {"media": []}
         self.assertTrue(await sync_module.check_new_videos())
         self.assertEqual(sync_module.motion, {"foo": False})
@@ -94,6 +95,23 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         sync_module.blink.last_refresh = 1000
         self.assertTrue(await sync_module.check_new_videos())
         self.assertEqual(sync_module.motion, {"foo": False})
+
+    def test_is_new_cloud_video(self, mock_resp):
+        """Test a clip is new if it ends after the last refresh."""
+        sync_module = self.blink.sync["test"]
+        sync_module.blink.last_refresh = 1000
+        entry = {"created_at": "1970-01-01T00:00:00+00:00"}
+        self.assertFalse(sync_module.is_new_cloud_video(entry))
+        self.assertFalse(sync_module.is_new_cloud_video({**entry, "clip_length": None}))
+        self.assertFalse(sync_module.is_new_cloud_video({**entry, "clip_length": 1000}))
+        self.assertTrue(sync_module.is_new_cloud_video({**entry, "clip_length": 1001}))
+
+    def test_check_new_video_time(self, mock_resp):
+        """Test check_new_video_time compares with the last refresh."""
+        self.blink.last_refresh = 1000
+        sync_module = self.blink.sync["test"]
+        self.assertFalse(sync_module.check_new_video_time("1970-01-01T00:16:40+00:00"))
+        self.assertTrue(sync_module.check_new_video_time("1970-01-01T00:16:41+00:00"))
 
     @pytest.mark.asyncio
     async def test_check_no_motion_if_not_armed(self, mock_resp):
@@ -239,3 +257,45 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.blink.homescreen = json.loads(json_fragment)
         await self.blink.sync["test"]._init_local_storage(123456)
         self.assertTrue(self.blink.sync["test"].local_storage)
+
+    @pytest.mark.asyncio
+    async def test_update_local_storage_status(self, mock_resp):
+        """Test local storage status is stored and exposed."""
+        status = {
+            "usb_storage_used": 97,
+            "usb_storage_full": True,
+            "sm_backup_enabled": True,
+        }
+        mock_resp.return_value = status
+        self.blink.sync["test"]._local_storage["status"] = True
+        self.blink.sync["test"].sync_id = 123456
+
+        response = await self.blink.sync["test"].update_local_storage_status()
+
+        self.assertEqual(response, status)
+        self.assertEqual(self.blink.sync["test"].local_storage_status, status)
+        self.assertEqual(self.blink.sync["test"].local_storage_used, 97)
+        self.assertTrue(self.blink.sync["test"].local_storage_full)
+
+    @pytest.mark.asyncio
+    async def test_update_local_storage_status_inactive(self, mock_resp):
+        """Test local storage status is skipped when storage is inactive."""
+        self.blink.sync["test"]._local_storage["status"] = False
+
+        response = await self.blink.sync["test"].update_local_storage_status()
+
+        self.assertIsNone(response)
+        mock_resp.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_update_local_storage_status_unsupported(self, mock_resp):
+        """Test an unsupported endpoint leaves status empty."""
+        mock_resp.return_value = None
+        self.blink.sync["test"]._local_storage["status"] = True
+
+        response = await self.blink.sync["test"].update_local_storage_status()
+
+        self.assertIsNone(response)
+        self.assertEqual(self.blink.sync["test"].local_storage_status, {})
+        self.assertIsNone(self.blink.sync["test"].local_storage_used)
+        self.assertFalse(self.blink.sync["test"].local_storage_full)
