@@ -318,3 +318,60 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         """Test set of notification flags."""
         mock_req.return_value = True
         self.assertTrue(await self.blink.set_status())
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_skip_watched(self, mock_isfile):
+        """Test download_videos skips watched clips when skip_watched=True."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "watched": True,
+                "media": "/watched.mp4",
+            },
+            {
+                "created_at": "2024-04-24T10:05:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "watched": False,
+                "media": "/unwatched.mp4",
+            },
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink, "do_http_get", new_callable=mock.AsyncMock
+            ) as mock_dl,
+            mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
+        ):
+            mock_dl.return_value.read = mock.AsyncMock(return_value=b"video")
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, skip_watched=True
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/unwatched.mp4"],
+            )
+
+            mock_dl.reset_mock()
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, skip_watched=False
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/watched.mp4", "/unwatched.mp4"],
+            )

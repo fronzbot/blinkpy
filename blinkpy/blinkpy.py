@@ -385,6 +385,7 @@ class Blink:
         delay=1,
         debug=False,
         filename_format=None,
+        skip_watched=False,
     ):
         """
         Download all videos from server since specified time.
@@ -403,13 +404,20 @@ class Blink:
         :param filename_format: Optional callable to format filename.
                                 Signature: filename_format(created_at, camera_name,
                                 path) -> str. If None, uses default slugified format.
+        :param skip_watched: Skip videos already marked as watched.
         """
         if not isinstance(camera, list):
             camera = [camera]
 
         results = await self.get_videos_metadata(since=since, stop=stop)
         await self._parse_downloaded_items(
-            results, camera, path, delay, debug, filename_format=filename_format
+            results,
+            camera,
+            path,
+            delay,
+            debug,
+            filename_format=filename_format,
+            skip_watched=skip_watched,
         )
 
     async def get_videos_metadata(self, since=None, camera="all", stop=10):
@@ -486,7 +494,14 @@ class Blink:
         return os.path.join(path, filename)
 
     async def _parse_downloaded_items(
-        self, result, camera, path, delay, debug, filename_format=None
+        self,
+        result,
+        camera,
+        path,
+        delay,
+        debug,
+        filename_format=None,
+        skip_watched=False,
     ):
         """Parse downloaded videos.
 
@@ -497,6 +512,7 @@ class Blink:
         :param debug: If True, log instead of downloading.
         :param filename_format: Optional callable(created_at, camera_name, path) -> str
                                 If None, uses default slugified format.
+        :param skip_watched: Skip videos marked as watched.
         """
         # Use default formatter if none provided
         if filename_format is None:
@@ -518,6 +534,10 @@ class Blink:
 
             if is_deleted:
                 _LOGGER.debug("%s: %s is marked as deleted.", camera_name, address)
+                continue
+
+            if skip_watched and item.get("watched"):
+                _LOGGER.debug("%s: %s is already watched.", camera_name, address)
                 continue
 
             # Use provided format function to create filename
