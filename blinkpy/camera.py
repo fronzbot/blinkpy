@@ -5,6 +5,8 @@ import string
 import os
 import logging
 import datetime
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from json import dumps
 import traceback
 import aiohttp
@@ -13,7 +15,7 @@ from requests.compat import urljoin
 from blinkpy import api
 from blinkpy.helpers.constants import TIMEOUT_MEDIA, ONLINE
 from blinkpy.helpers.util import to_alphanumeric
-from blinkpy.livestream import BlinkLiveStream
+from blinkpy.livestream import BlinkLiveStream, LiveViewSessionInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -466,6 +468,29 @@ class BlinkCamera:
             camera_type=self.camera_type,
         )
         return response["server"]
+
+    async def get_liveview_info(self) -> LiveViewSessionInfo:
+        """Get full LiveView session info (nothing thrown away)."""
+        response = await api.request_camera_liveview(
+            self.sync.blink,
+            self.sync.network_id,
+            self.camera_id,
+            camera_type=self.camera_type,
+        )
+        return LiveViewSessionInfo.from_response(response)
+
+    @asynccontextmanager
+    async def liveview(self) -> AsyncIterator[BlinkLiveStream]:
+        """Start a LiveView session and close it on exit.
+
+        Example::
+
+            async with camera.liveview() as stream:
+                async for chunk in stream.iter_mpegts():
+                    ...
+        """
+        async with await self.init_livestream() as stream:
+            yield stream
 
     async def init_livestream(self):
         """Initialize livestream."""

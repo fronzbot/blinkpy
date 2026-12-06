@@ -212,6 +212,20 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.assertIsInstance(await self.mini_camera.init_livestream(), BlinkLiveStream)
         self.assertIsInstance(await self.doorbell.init_livestream(), BlinkLiveStream)
 
+    async def test_camera_liveview_context_manager(self, mock_resp):
+        """Test that liveview works with async with and closes on exit."""
+        mock_resp.return_value = {
+            "command_id": 1234567890,
+            "server": "immis://1.2.3.4:443/ABC__IMDS_1?client_id=123",
+        }
+        with mock.patch.object(
+            BlinkLiveStream, "aclose", new_callable=mock.AsyncMock
+        ) as mock_aclose:
+            async with self.camera.liveview() as stream:
+                self.assertIsInstance(stream, BlinkLiveStream)
+                mock_aclose.assert_not_awaited()
+            mock_aclose.assert_awaited_once()
+
     async def test_different_thumb_api(self, mock_resp):
         """Test that the correct url is created with new api."""
         thumb_endpoint = "https://rest-test.immedia-semi.com/api/v3/media/accounts/9999/networks/5678/test/1234/thumbnail/thumbnail.jpg?ts=1357924680&ext="
