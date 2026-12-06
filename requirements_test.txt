@@ -1,7 +1,7 @@
 ruff==0.17.6
 black==26.10.1
 build==1.6.1
-coverage==7.15.4
+coverage==7.16.2
 pytest==9.2.0
 pytest-cov==7.1.0
 pytest-sugar==1.1.1
