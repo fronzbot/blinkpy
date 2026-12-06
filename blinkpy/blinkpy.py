@@ -18,6 +18,7 @@ import logging
 import datetime
 import aiofiles
 import aiofiles.ospath
+from aiohttp import ContentTypeError
 from requests.structures import CaseInsensitiveDict
 from dateutil.parser import parse
 from slugify import slugify
@@ -211,7 +212,14 @@ class Blink:
 
     async def validate_homescreen(self, response):
         """Validate and process homescreen response data."""
-        self.homescreen = await response.json()
+        if response is None:
+            # The request failed and was already logged by Auth.query.
+            raise BlinkSetupError
+        try:
+            self.homescreen = await response.json()
+        except (ContentTypeError, ValueError) as error:
+            _LOGGER.error("Unexpected homescreen response: %s", response.status)
+            raise BlinkSetupError from error
         self.auth.client_id = response.headers.get("Client-Id")
         self.auth.user_id = response.headers.get("User-Id")
 
@@ -431,7 +439,20 @@ class Blink:
                     raise KeyError
                 videos.extend(result)
             except (KeyError, TypeError):
-                _LOGGER.info("No videos found on page %s. Exiting.", page)
+                if isinstance(response, dict) and "media" in response:
+                    _LOGGER.info("No videos found on page %s. Exiting.", page)
+                elif isinstance(response, dict):
+                    # An error reply or a changed format, not an empty list.
+                    detail = {
+                        k: response[k] for k in ("message", "code") if k in response
+                    }
+                    _LOGGER.warning(
+                        "Unexpected video list response on page %s: %s",
+                        page,
+                        detail or f"keys {sorted(response)}",
+                    )
+                else:
+                    _LOGGER.warning("No video list response on page %s.", page)
                 break
         return videos
 
