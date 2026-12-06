@@ -22,9 +22,8 @@ class BlinkLiveStream:
             "polling_interval", response.get("pollingIntervalInSeconds", 1)
         )
         self.target = urllib.parse.urlparse(response["server"])
-        # Walnut/IMMI needs the liveview_token as authToken (see BLINK_RESEARCH.md).
-        # Old code sent 64 null bytes here -> InvalidToken. Support both
-        # snake_case (blinkpy/api) and camelCase (Ghidra LiveViewCommandResponse).
+        # The IMMI relay authenticates the session with this token.
+        # Accept both snake_case and camelCase response keys.
         self.liveview_token = (
             response.get("liveview_token")
             or response.get("liveViewToken")
