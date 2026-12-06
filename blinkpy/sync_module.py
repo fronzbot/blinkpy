@@ -66,6 +66,7 @@ class BlinkSyncModule:
             "manifest_stale": True,
             "last_manifest_read": datetime.datetime(1970, 1, 1, 0, 0, 0).isoformat(),
         }
+        self._local_storage_status = {}
 
     @property
     def attributes(self):
@@ -120,6 +121,21 @@ class BlinkSyncModule:
     def local_storage_manifest_ready(self):
         """Indicate if the manifest is up-to-date."""
         return not self._local_storage["manifest_stale"]
+
+    @property
+    def local_storage_status(self):
+        """Return the local storage status reported by the sync module."""
+        return self._local_storage_status
+
+    @property
+    def local_storage_used(self):
+        """Return the percentage of local storage in use, if reported."""
+        return self._local_storage_status.get("usb_storage_used")
+
+    @property
+    def local_storage_full(self):
+        """Indicate if the sync module reports local storage as full."""
+        return self._local_storage_status.get("usb_storage_full", False)
 
     async def async_arm(self, value):
         """Arm or disarm camera."""
@@ -179,7 +195,8 @@ class BlinkSyncModule:
                         mod["local_storage_status"] == "active"
                     )
                     self._local_storage["last_manifest_read"] = (
-                        datetime.datetime.utcnow() - datetime.timedelta(seconds=10)
+                        datetime.datetime.now(datetime.timezone.utc)
+                        - datetime.timedelta(seconds=10)
                     ).isoformat()
                     sync_module = mod
         except (TypeError, KeyError):
@@ -364,7 +381,7 @@ class BlinkSyncModule:
                 .replace(tzinfo=datetime.timezone.utc)
                 .astimezone(tz=None)
             )
-            last_clip_time = None
+            newest_clip_time = None
             num_new = 0
             for item in reversed(manifest):
                 iso_timestamp = item.created_at.isoformat()
@@ -390,17 +407,21 @@ class BlinkSyncModule:
                 self.motion[name] = True
                 record = {"clip": clip_url, "time": iso_timestamp}
                 self.last_records[name].append(record)
-                last_clip_time = item.created_at
+                # The manifest is iterated newest first, so the first
+                # processed item holds the newest creation time.
+                if newest_clip_time is None:
+                    newest_clip_time = item.created_at
                 num_new += 1
 
             # The manifest became ready, and we read recent clips from it.
+            # Advance the reference to the newest clip's creation time rather
+            # than the current time: a clip only appears in the manifest once
+            # its recording has finished, so a clip that started before now
+            # can still show up in a later manifest and must not be skipped.
             if num_new > 0:
-                last_manifest_read = (
-                    datetime.datetime.utcnow() - datetime.timedelta(seconds=10)
-                ).isoformat()
+                last_manifest_read = newest_clip_time.isoformat()
                 self._local_storage["last_manifest_read"] = last_manifest_read
                 _LOGGER.debug("Updated last_manifest_read to %s", last_manifest_read)
-                _LOGGER.debug("Last clip time was %s", last_clip_time)
         # We want to keep the last record when no new motion was detected.
         for camera in self.cameras:
             # Check if there are no new records, indicating motion.
@@ -489,6 +510,28 @@ class BlinkSyncModule:
         self._local_storage["manifest_stale"] = False
         return True
 
+    async def update_local_storage_status(self):
+        """Update the local storage status (usage and health) from the API.
+
+        The status is exposed through the ``local_storage_status``,
+        ``local_storage_used`` and ``local_storage_full`` properties.
+
+        :returns: The status dict, or ``None`` if local storage is inactive
+            or the sync module does not report a status.
+        """
+        if not self.local_storage:
+            return None
+
+        status = await api.request_local_storage_status(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not status:
+            _LOGGER.debug("No local storage status reported for %s", self.name)
+            return None
+
+        self._local_storage_status = status
+        return status
+
     async def poll_local_storage_manifest(
         self, manifest_request_id=None, max_retries=4
     ):
@@ -566,11 +609,19 @@ class BlinkOwl(BlinkSyncModule):
     @property
     def network_info(self):
         """Format owl response to resemble sync module."""
+        armed = self.status
+        try:
+            for net in (self.blink.homescreen or {}).get("networks", []):
+                if str(net.get("id")) == str(self.network_id):
+                    armed = net.get("armed", armed)
+                    break
+        except (AttributeError, TypeError):
+            pass
         return {
             "network": {
                 "id": self.network_id,
                 "name": self.name,
-                "armed": self.status,
+                "armed": armed,
                 "sync_module_error": False,
                 "account_id": self.blink.account_id,
             }
@@ -629,11 +680,19 @@ class BlinkLotus(BlinkSyncModule):
     @property
     def network_info(self):
         """Format lotus response to resemble sync module."""
+        armed = self.status
+        try:
+            for net in (self.blink.homescreen or {}).get("networks", []):
+                if str(net.get("id")) == str(self.network_id):
+                    armed = net.get("armed", armed)
+                    break
+        except (AttributeError, TypeError):
+            pass
         return {
             "network": {
                 "id": self.network_id,
                 "name": self.name,
-                "armed": self.status,
+                "armed": armed,
                 "sync_module_error": False,
                 "account_id": self.blink.account_id,
             }

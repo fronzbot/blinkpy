@@ -65,7 +65,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         expected_log = [
             f"INFO:blinkpy.blinkpy:Retrieving videos since {formatted_date}",
             "DEBUG:blinkpy.blinkpy:Processing page 1",
-            "INFO:blinkpy.blinkpy:No videos found on page 1. Exiting.",
+            "WARNING:blinkpy.blinkpy:Unexpected video list response on page 1: keys []",
         ]
         with self.assertLogs(level="DEBUG") as dl_log:
             await blink.download_videos("/tmp")
