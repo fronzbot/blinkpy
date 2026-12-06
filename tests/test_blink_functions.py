@@ -298,30 +298,27 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         mock_req.return_value = True
         self.assertTrue(await self.blink.set_status())
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
     @mock.patch("aiofiles.ospath.isfile")
-    async def test_download_videos_skip_watched(self, mock_isfile, mock_req):
+    async def test_download_videos_skip_watched(self, mock_isfile):
         """Test download_videos skips watched clips when skip_watched=True."""
         mock_isfile.return_value = False
         self.blink.last_refresh = 0
-        mock_req.return_value = {
-            "media": [
-                {
-                    "created_at": "2024-04-24T10:00:00+00:00",
-                    "device_name": "foo",
-                    "deleted": False,
-                    "watched": True,
-                    "media": "/watched.mp4",
-                },
-                {
-                    "created_at": "2024-04-24T10:05:00+00:00",
-                    "device_name": "foo",
-                    "deleted": False,
-                    "watched": False,
-                    "media": "/unwatched.mp4",
-                },
-            ]
-        }
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "watched": True,
+                "media": "/watched.mp4",
+            },
+            {
+                "created_at": "2024-04-24T10:05:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "watched": False,
+                "media": "/unwatched.mp4",
+            },
+        ]
         aiofiles.threadpool.wrap.register(mock.MagicMock)(
             lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
                 *args, **kwargs
@@ -329,6 +326,12 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         )
         mock_file = mock.MagicMock(spec=BufferedIOBase)
         with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
             mock.patch.object(
                 self.blink, "do_http_get", new_callable=mock.AsyncMock
             ) as mock_dl,
