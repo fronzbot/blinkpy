@@ -720,7 +720,7 @@ class LocalStorageMediaItem:
         :param item_id: ID of the manifest item.
         :param camera_name: Name of camera that took the video.
         :param created_at: ISO-formatted time stamp for creation time.
-        :param size: Reported size of the video file in KiB (as returned by the manifest).
+        :param size: Reported size of the video file in KiB.
         """
         self._id = int(item_id)
         self._camera_name = camera_name
