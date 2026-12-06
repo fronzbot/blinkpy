@@ -375,3 +375,59 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
                 [call.args[0] for call in mock_dl.call_args_list],
                 ["/watched.mp4", "/unwatched.mp4"],
             )
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_since_filters_older(self, mock_isfile):
+        """Test download_videos skips clips created before since."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2022-07-14T03:59:59+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/older.mp4",
+            },
+            {
+                "created_at": "2022-07-14T04:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/exact.mp4",
+            },
+            {
+                "created_at": "2022-07-14T05:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/newer.mp4",
+            },
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink, "do_http_get", new_callable=mock.AsyncMock
+            ) as mock_dl,
+            mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
+        ):
+            mock_dl.return_value.read = mock.AsyncMock(return_value=b"video")
+            await self.blink.download_videos(
+                "/tmp",
+                since="2022-07-14T04:00:00+00:00",
+                camera="foo",
+                stop=2,
+                delay=0,
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/exact.mp4", "/newer.mp4"],
+            )
