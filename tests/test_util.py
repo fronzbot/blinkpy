@@ -15,6 +15,7 @@ from blinkpy.helpers.util import (
     merge_dicts,
     backoff_seconds,
     BlinkException,
+    CaseInsensitiveDict,
 )
 from blinkpy.helpers import constants as const
 
@@ -228,3 +229,30 @@ class TestUtil(IsolatedAsyncioTestCase):
         test_exception = BlinkException([1, "No good"])
         self.assertEqual(test_exception.errid, 1)
         self.assertEqual(test_exception.message, "No good")
+
+    def test_case_insensitive_dict(self):
+        """Test CaseInsensitiveDict behavior."""
+        cid = CaseInsensitiveDict({"Content-Type": "application/json"}, X_Custom=1)
+        self.assertEqual(cid["content-type"], "application/json")
+        self.assertEqual(cid["X_CUSTOM"], 1)
+        self.assertIn("CONTENT-TYPE", cid)
+        self.assertEqual(len(cid), 2)
+        self.assertEqual(list(cid), ["Content-Type", "X_Custom"])
+
+        cid["content-type"] = "text/plain"
+        self.assertEqual(cid["Content-Type"], "text/plain")
+        self.assertEqual(list(cid), ["content-type", "X_Custom"])
+        self.assertEqual(
+            dict(cid.lower_items()),
+            {"content-type": "text/plain", "x_custom": 1},
+        )
+
+        copied = cid.copy()
+        self.assertEqual(copied, cid)
+        self.assertEqual(copied, {"CONTENT-TYPE": "text/plain", "x_custom": 1})
+        self.assertNotEqual(copied, "not-a-mapping")
+
+        del copied["x_custom"]
+        self.assertNotIn("X_Custom", copied)
+        self.assertIn("X_Custom", cid)
+        self.assertEqual(repr(copied), "{'content-type': 'text/plain'}")
