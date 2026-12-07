@@ -610,7 +610,7 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         item_int_size = LocalStorageMediaItem(
             "1236",
             "Backdoor",
-            datetime.datetime.utcnow().isoformat(),
+            datetime.datetime.now(datetime.timezone.utc).isoformat(),
             128,
             " manifest_id",
             "url",
@@ -620,7 +620,7 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         item_no_size = LocalStorageMediaItem(
             "1237",
             "Backdoor",
-            datetime.datetime.utcnow().isoformat(),
+            datetime.datetime.now(datetime.timezone.utc).isoformat(),
             None,
             " manifest_id",
             "url",
