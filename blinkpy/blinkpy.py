@@ -18,7 +18,8 @@ import logging
 import datetime
 import aiofiles
 import aiofiles.ospath
-from requests.structures import CaseInsensitiveDict
+from aiohttp import ContentTypeError
+from blinkpy.helpers.util import CaseInsensitiveDict
 from dateutil.parser import parse
 from slugify import slugify
 
@@ -211,7 +212,14 @@ class Blink:
 
     async def validate_homescreen(self, response):
         """Validate and process homescreen response data."""
-        self.homescreen = await response.json()
+        if response is None:
+            # The request failed and was already logged by Auth.query.
+            raise BlinkSetupError
+        try:
+            self.homescreen = await response.json()
+        except (ContentTypeError, ValueError) as error:
+            _LOGGER.error("Unexpected homescreen response: %s", response.status)
+            raise BlinkSetupError from error
         self.auth.client_id = response.headers.get("Client-Id")
         self.auth.user_id = response.headers.get("User-Id")
 
@@ -377,6 +385,7 @@ class Blink:
         delay=1,
         debug=False,
         filename_format=None,
+        skip_watched=False,
     ):
         """
         Download all videos from server since specified time.
@@ -387,20 +396,32 @@ class Blink:
                       July 28th 2018 at 12:33:00
         :param camera: Camera name to retrieve.  Defaults to "all".
                        Use a list for multiple cameras.
-        :param stop: Page to stop on (~25 items per page. Default page 10).
+        :param stop: Page to stop on (default page 10).
+                     A page has up to 200 clips. The number can change.
         :param delay: Number of seconds to wait in between subsequent video downloads.
         :param debug: Set to TRUE to prevent downloading of items.
                       Instead of downloading, entries will be printed to log.
         :param filename_format: Optional callable to format filename.
                                 Signature: filename_format(created_at, camera_name,
                                 path) -> str. If None, uses default slugified format.
+        :param skip_watched: Skip videos already marked as watched.
         """
         if not isinstance(camera, list):
             camera = [camera]
 
+        since_epochs = (
+            parse(since, fuzzy=True).timestamp() if since is not None else None
+        )
         results = await self.get_videos_metadata(since=since, stop=stop)
         await self._parse_downloaded_items(
-            results, camera, path, delay, debug, filename_format=filename_format
+            results,
+            camera,
+            path,
+            delay,
+            debug,
+            filename_format=filename_format,
+            skip_watched=skip_watched,
+            since_epochs=since_epochs,
         )
 
     async def get_videos_metadata(self, since=None, camera="all", stop=10):
@@ -410,7 +431,8 @@ class Blink:
         :param since: Date and time to get videos from.
                       Ex: "2018/07/28 12:33:00" to retrieve videos since
                       July 28th 2018 at 12:33:00
-        :param stop: Page to stop on (~25 items per page. Default page 10).
+        :param stop: Page to stop on (default page 10).
+                     A page has up to 200 clips. The number can change.
         """
         videos = []
         if since is None:
@@ -422,16 +444,35 @@ class Blink:
         formatted_date = util.get_time(time_to_convert=since_epochs)
         _LOGGER.info("Retrieving videos since %s", formatted_date)
 
+        pagination_key = None
         for page in range(1, stop):
-            response = await api.request_videos(self, time=since_epochs, page=page)
+            response = await api.request_clips(
+                self, time=since_epochs, pagination_key=pagination_key
+            )
             _LOGGER.debug("Processing page %s", page)
             try:
                 result = response["media"]
                 if not result:
                     raise KeyError
                 videos.extend(result)
+                pagination_key = response.get("pagination_key")
             except (KeyError, TypeError):
-                _LOGGER.info("No videos found on page %s. Exiting.", page)
+                if isinstance(response, dict) and "media" in response:
+                    _LOGGER.info("No videos found on page %s. Exiting.", page)
+                elif isinstance(response, dict):
+                    # An error reply or a changed format, not an empty list.
+                    detail = {
+                        k: response[k] for k in ("message", "code") if k in response
+                    }
+                    _LOGGER.warning(
+                        "Unexpected video list response on page %s: %s",
+                        page,
+                        detail or f"keys {sorted(response)}",
+                    )
+                else:
+                    _LOGGER.warning("No video list response on page %s.", page)
+                break
+            if not pagination_key:
                 break
         return videos
 
@@ -457,7 +498,15 @@ class Blink:
         return os.path.join(path, filename)
 
     async def _parse_downloaded_items(
-        self, result, camera, path, delay, debug, filename_format=None
+        self,
+        result,
+        camera,
+        path,
+        delay,
+        debug,
+        filename_format=None,
+        skip_watched=False,
+        since_epochs=None,
     ):
         """Parse downloaded videos.
 
@@ -468,6 +517,8 @@ class Blink:
         :param debug: If True, log instead of downloading.
         :param filename_format: Optional callable(created_at, camera_name, path) -> str
                                 If None, uses default slugified format.
+        :param skip_watched: Skip videos marked as watched.
+        :param since_epochs: Optional minimum created_at epoch timestamp.
         """
         # Use default formatter if none provided
         if filename_format is None:
@@ -490,6 +541,24 @@ class Blink:
             if is_deleted:
                 _LOGGER.debug("%s: %s is marked as deleted.", camera_name, address)
                 continue
+
+            if skip_watched and item.get("watched"):
+                _LOGGER.debug("%s: %s is already watched.", camera_name, address)
+                continue
+
+            if since_epochs is not None:
+                try:
+                    item_epochs = parse(created_at).timestamp()
+                except (ValueError, TypeError, OverflowError):
+                    item_epochs = None
+                if item_epochs is not None and item_epochs < since_epochs:
+                    _LOGGER.debug(
+                        "%s: %s created at %s is before since.",
+                        camera_name,
+                        address,
+                        created_at,
+                    )
+                    continue
 
             # Use provided format function to create filename
             filename = filename_format(created_at, camera_name, path)

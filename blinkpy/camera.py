@@ -5,15 +5,17 @@ import string
 import os
 import logging
 import datetime
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from json import dumps
 import traceback
 import aiohttp
 from aiofiles import open
-from requests.compat import urljoin
+from urllib.parse import urljoin
 from blinkpy import api
 from blinkpy.helpers.constants import TIMEOUT_MEDIA, ONLINE
 from blinkpy.helpers.util import to_alphanumeric
-from blinkpy.livestream import BlinkLiveStream
+from blinkpy.livestream import BlinkLiveStream, LiveViewSessionInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -467,6 +469,29 @@ class BlinkCamera:
         )
         return response["server"]
 
+    async def get_liveview_info(self) -> LiveViewSessionInfo:
+        """Get full LiveView session info (nothing thrown away)."""
+        response = await api.request_camera_liveview(
+            self.sync.blink,
+            self.sync.network_id,
+            self.camera_id,
+            camera_type=self.camera_type,
+        )
+        return LiveViewSessionInfo.from_response(response)
+
+    @asynccontextmanager
+    async def liveview(self) -> AsyncIterator[BlinkLiveStream]:
+        """Start a LiveView session and close it on exit.
+
+        Example::
+
+            async with camera.liveview() as stream:
+                async for chunk in stream.iter_mpegts():
+                    ...
+        """
+        async with await self.init_livestream() as stream:
+            yield stream
+
     async def init_livestream(self):
         """Initialize livestream."""
         response = await api.request_camera_liveview(
@@ -501,11 +526,13 @@ class BlinkCamera:
         """
         _LOGGER.debug("Writing video from %s to %s", self.name, path)
         response = await self.get_media(media_type="video")
-        if response is None:
+        if response and response.status == 200:
+            async with open(path, "wb") as vidfile:
+                await vidfile.write(await response.read())
+        elif response:
+            _LOGGER.error("Cannot write video to file, response %s", response.status)
+        else:
             _LOGGER.error("No saved video exists for %s.", self.name)
-            return
-        async with open(path, "wb") as vidfile:
-            await vidfile.write(await response.read())
 
     async def save_recent_clips(
         self, output_dir="/tmp", file_pattern="${created}_${name}.mp4"
@@ -584,3 +611,17 @@ class BlinkDoorbell(BlinkCamera):
 
     async def get_sensor_info(self):
         """Get sensor info for blink doorbell camera."""
+        resp = await api.request_doorbell_config(
+            self.sync.blink, self.network_id, self.camera_id
+        )
+        if not isinstance(resp, dict) or "wifi_rssi" not in resp:
+            _LOGGER.warning("Could not retrieve doorbell sensor info %s.", resp)
+            return
+        if (wifi_rssi := resp.get("wifi_rssi")) is not None:
+            self.wifi_strength = wifi_rssi
+        if (temp := resp.get("temp")) is not None:
+            self.temperature = temp
+        self.temperature_calibrated = self.temperature
+        last_connect = resp.get("last_connect") or {}
+        if (battery_voltage := last_connect.get("battery_voltage")) is not None:
+            self._battery_voltage = battery_voltage

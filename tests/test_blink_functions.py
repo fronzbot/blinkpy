@@ -55,7 +55,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         expected = {"foo": "bar", "test": 123, "foobar": 456, "bar": "foo"}
         self.assertEqual(expected, result)
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_download_video_exit(self, mock_req):
         """Test we exit method when provided bad response."""
         blink = blinkpy.Blink(session=mock.AsyncMock())
@@ -65,13 +65,13 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         expected_log = [
             f"INFO:blinkpy.blinkpy:Retrieving videos since {formatted_date}",
             "DEBUG:blinkpy.blinkpy:Processing page 1",
-            "INFO:blinkpy.blinkpy:No videos found on page 1. Exiting.",
+            "WARNING:blinkpy.blinkpy:Unexpected video list response on page 1: keys []",
         ]
         with self.assertLogs(level="DEBUG") as dl_log:
             await blink.download_videos("/tmp")
         self.assertListEqual(dl_log.output, expected_log)
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_parse_downloaded_items(self, mock_req):
         """Test ability to parse downloaded items list."""
         blink = blinkpy.Blink(session=mock.AsyncMock())
@@ -94,7 +94,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             await blink.download_videos("/tmp", stop=2, delay=0)
         self.assertListEqual(dl_log.output, expected_log)
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_parse_downloaded_throttle(self, mock_req):
         """Test ability to parse downloaded items list."""
         generic_entry = {
@@ -118,7 +118,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         delta = now - start
         self.assertTrue(delta >= 0.1)
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_get_videos_metadata(self, mock_req):
         """Test ability to fetch videos metadata."""
         generic_entry = {
@@ -143,6 +143,24 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         results = await self.blink.get_videos_metadata(stop=2)
         self.assertListEqual(results, [])
 
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
+    async def test_get_videos_metadata_pages(self, mock_req):
+        """Test get_videos_metadata follows the pagination key."""
+        clip = {"created_at": "1970", "device_name": "foo", "media": "/bar.mp4"}
+        mock_req.side_effect = (
+            {"media": [clip], "pagination_key": "k1"},
+            {"media": [clip], "pagination_key": None},
+        )
+        self.blink.last_refresh = 0
+        self.assertListEqual(await self.blink.get_videos_metadata(), [clip, clip])
+        self.assertEqual(
+            mock_req.call_args_list,
+            [
+                mock.call(self.blink, time=0, pagination_key=None),
+                mock.call(self.blink, time=0, pagination_key="k1"),
+            ],
+        )
+
     @mock.patch("blinkpy.blinkpy.api.http_get")
     async def test_do_http_get(self, mock_req):
         """Test ability to do_http_get."""
@@ -150,8 +168,11 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         blink.urls = BlinkURLHandler("test")
         response = await blink.do_http_get("/path/to/request")
         self.assertTrue(response is not None)
+        self.assertEqual(
+            mock_req.call_args.kwargs["url"], f"{blink.urls.base_url}/path/to/request"
+        )
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_download_videos_deleted(self, mock_req):
         """Test ability to download videos."""
         generic_entry = {
@@ -173,7 +194,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             await self.blink.download_videos("/tmp", camera="foo", stop=2, delay=0)
         self.assertListEqual(dl_log.output, expected_log)
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     @mock.patch("aiofiles.ospath.isfile")
     async def test_download_videos_file(self, mock_isfile, mock_req):
         """Test ability to download videos to a file."""
@@ -198,7 +219,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             await self.blink.download_videos("/tmp", camera="foo", stop=2, delay=0)
             assert mock_file.write.call_count == 1
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     @mock.patch("aiofiles.ospath.isfile")
     async def test_download_videos_file_exists(self, mock_isfile, mock_req):
         """Test ability to download videos with file exists."""
@@ -225,7 +246,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             assert expected_log[1] in dl_log.output
             assert expected_log[2] in dl_log.output
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_parse_camera_not_in_list(self, mock_req):
         """Test ability to parse downloaded items list."""
         generic_entry = {
@@ -247,7 +268,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             await self.blink.download_videos("/tmp", camera="bar", stop=2, delay=0)
         self.assertListEqual(dl_log.output, expected_log)
 
-    @mock.patch("blinkpy.blinkpy.api.request_videos")
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_parse_malformed_entry(self, mock_req):
         """Test ability to parse downloaded items in malformed list."""
         self.blink.last_refresh = 0
@@ -297,3 +318,116 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         """Test set of notification flags."""
         mock_req.return_value = True
         self.assertTrue(await self.blink.set_status())
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_skip_watched(self, mock_isfile):
+        """Test download_videos skips watched clips when skip_watched=True."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "watched": True,
+                "media": "/watched.mp4",
+            },
+            {
+                "created_at": "2024-04-24T10:05:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "watched": False,
+                "media": "/unwatched.mp4",
+            },
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink, "do_http_get", new_callable=mock.AsyncMock
+            ) as mock_dl,
+            mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
+        ):
+            mock_dl.return_value.read = mock.AsyncMock(return_value=b"video")
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, skip_watched=True
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/unwatched.mp4"],
+            )
+
+            mock_dl.reset_mock()
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, skip_watched=False
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/watched.mp4", "/unwatched.mp4"],
+            )
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_since_filters_older(self, mock_isfile):
+        """Test download_videos skips clips created before since."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2022-07-14T03:59:59+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/older.mp4",
+            },
+            {
+                "created_at": "2022-07-14T04:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/exact.mp4",
+            },
+            {
+                "created_at": "2022-07-14T05:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/newer.mp4",
+            },
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink, "do_http_get", new_callable=mock.AsyncMock
+            ) as mock_dl,
+            mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
+        ):
+            mock_dl.return_value.read = mock.AsyncMock(return_value=b"video")
+            await self.blink.download_videos(
+                "/tmp",
+                since="2022-07-14T04:00:00+00:00",
+                camera="foo",
+                stop=2,
+                delay=0,
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/exact.mp4", "/newer.mp4"],
+            )
