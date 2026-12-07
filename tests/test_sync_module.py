@@ -604,7 +604,28 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         )
         self.assertEqual(item.id, 1234)
         self.assertEqual(item.size, "432")
+        self.assertEqual(item.size_bytes, 432 * 1024)
         self.assertFalse(item == item2)
+
+        item_int_size = LocalStorageMediaItem(
+            "1236",
+            "Backdoor",
+            datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            128,
+            " manifest_id",
+            "url",
+        )
+        self.assertEqual(item_int_size.size_bytes, 128 * 1024)
+
+        item_no_size = LocalStorageMediaItem(
+            "1237",
+            "Backdoor",
+            datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            None,
+            " manifest_id",
+            "url",
+        )
+        self.assertIsNone(item_no_size.size_bytes)
 
         mock_resp.side_effect = [
             COMMAND_RESPONSE,

@@ -720,7 +720,7 @@ class LocalStorageMediaItem:
         :param item_id: ID of the manifest item.
         :param camera_name: Name of camera that took the video.
         :param created_at: ISO-formatted time stamp for creation time.
-        :param size: Size of the video file.
+        :param size: Reported size of the video file in KiB.
         """
         self._id = int(item_id)
         self._camera_name = camera_name
@@ -751,8 +751,15 @@ class LocalStorageMediaItem:
 
     @property
     def size(self):
-        """Return the reported size of this media item."""
+        """Return the reported size of this media item in KiB."""
         return self._size
+
+    @property
+    def size_bytes(self):
+        """Return the reported size of this media item in bytes, or None if unset."""
+        if self._size is None:
+            return None
+        return int(self._size) * 1024
 
     def url(self, manifest_id=None):
         """Build the URL.
