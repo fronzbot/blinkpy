@@ -7,7 +7,7 @@ import traceback
 import asyncio
 import aiofiles
 from sortedcontainers import SortedSet
-from requests.structures import CaseInsensitiveDict
+from blinkpy.helpers.util import CaseInsensitiveDict
 from blinkpy import api
 from blinkpy.camera import BlinkCamera, BlinkCameraMini, BlinkDoorbell
 from blinkpy.helpers.util import (

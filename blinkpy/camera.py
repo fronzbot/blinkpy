@@ -11,7 +11,7 @@ from json import dumps
 import traceback
 import aiohttp
 from aiofiles import open
-from requests.compat import urljoin
+from urllib.parse import urljoin
 from blinkpy import api
 from blinkpy.helpers.constants import TIMEOUT_MEDIA, ONLINE
 from blinkpy.helpers.util import to_alphanumeric

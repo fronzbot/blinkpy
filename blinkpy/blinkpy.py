@@ -19,7 +19,7 @@ import datetime
 import aiofiles
 import aiofiles.ospath
 from aiohttp import ContentTypeError
-from requests.structures import CaseInsensitiveDict
+from blinkpy.helpers.util import CaseInsensitiveDict
 from dateutil.parser import parse
 from slugify import slugify
 

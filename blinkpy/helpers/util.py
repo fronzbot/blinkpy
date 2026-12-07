@@ -8,6 +8,7 @@ import secrets
 import re
 from asyncio import sleep
 from calendar import timegm
+from collections.abc import MutableMapping
 from datetime import datetime, timezone
 from functools import wraps
 from getpass import getpass
@@ -187,3 +188,56 @@ class Throttle:
             return await method(*args, **kwargs)
 
         return wrapper
+
+
+class CaseInsensitiveDict(MutableMapping):
+    """A case-insensitive ``dict``-like object preserving original key casing."""
+
+    def __init__(self, data=None, **kwargs):
+        """Initialize the mapping from optional data and keyword arguments."""
+        self._store = {}
+        if data is None:
+            data = {}
+        self.update(data, **kwargs)
+
+    def __setitem__(self, key, value):
+        """Store value under key case-insensitively while preserving key casing."""
+        self._store[key.lower()] = (key, value)
+
+    def __getitem__(self, key):
+        """Return value for key matched case-insensitively."""
+        return self._store[key.lower()][1]
+
+    def __delitem__(self, key):
+        """Delete key matched case-insensitively."""
+        del self._store[key.lower()]
+
+    def __iter__(self):
+        """Iterate over stored keys with their original casing."""
+        return (cased_key for cased_key, _ in self._store.values())
+
+    def __len__(self):
+        """Return number of items."""
+        return len(self._store)
+
+    def lower_items(self):
+        """Iterate over (lowercased_key, value) pairs."""
+        return ((lower_key, keyval[1]) for lower_key, keyval in self._store.items())
+
+    def __eq__(self, other):
+        """Compare mappings case-insensitively."""
+        if isinstance(other, MutableMapping):
+            other = CaseInsensitiveDict(other)
+        else:
+            return NotImplemented
+        return dict(self.lower_items()) == dict(other.lower_items())
+
+    __hash__ = None
+
+    def copy(self):
+        """Return a shallow copy."""
+        return CaseInsensitiveDict(self._store.values())
+
+    def __repr__(self):
+        """Return string representation."""
+        return str(dict(self.items()))
