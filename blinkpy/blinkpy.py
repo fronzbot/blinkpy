@@ -409,6 +409,9 @@ class Blink:
         if not isinstance(camera, list):
             camera = [camera]
 
+        since_epochs = (
+            parse(since, fuzzy=True).timestamp() if since is not None else None
+        )
         results = await self.get_videos_metadata(since=since, stop=stop)
         await self._parse_downloaded_items(
             results,
@@ -418,6 +421,7 @@ class Blink:
             debug,
             filename_format=filename_format,
             skip_watched=skip_watched,
+            since_epochs=since_epochs,
         )
 
     async def get_videos_metadata(self, since=None, camera="all", stop=10):
@@ -502,6 +506,7 @@ class Blink:
         debug,
         filename_format=None,
         skip_watched=False,
+        since_epochs=None,
     ):
         """Parse downloaded videos.
 
@@ -513,6 +518,7 @@ class Blink:
         :param filename_format: Optional callable(created_at, camera_name, path) -> str
                                 If None, uses default slugified format.
         :param skip_watched: Skip videos marked as watched.
+        :param since_epochs: Optional minimum created_at epoch timestamp.
         """
         # Use default formatter if none provided
         if filename_format is None:
@@ -539,6 +545,20 @@ class Blink:
             if skip_watched and item.get("watched"):
                 _LOGGER.debug("%s: %s is already watched.", camera_name, address)
                 continue
+
+            if since_epochs is not None:
+                try:
+                    item_epochs = parse(created_at).timestamp()
+                except (ValueError, TypeError, OverflowError):
+                    item_epochs = None
+                if item_epochs is not None and item_epochs < since_epochs:
+                    _LOGGER.debug(
+                        "%s: %s created at %s is before since.",
+                        camera_name,
+                        address,
+                        created_at,
+                    )
+                    continue
 
             # Use provided format function to create filename
             filename = filename_format(created_at, camera_name, path)
