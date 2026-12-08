@@ -89,14 +89,11 @@ class LiveViewSessionInfo:
 
     @property
     def joined_existing(self) -> bool:
-        """True when this response joined an existing session.
+        """True when this response joined a session another client started.
 
-        Prefer joining over creating duplicates when the server offers
-        it (multi-client flag or an available join we did not start).
+        join_available is ignored: new sessions can report it too.
         """
-        return bool(
-            self.is_multi_client or (self.join_available and not self.is_first_joiner)
-        )
+        return self.is_multi_client and not self.is_first_joiner
 
 
 class BlinkLiveStream:

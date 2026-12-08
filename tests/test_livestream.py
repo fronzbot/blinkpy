@@ -1040,22 +1040,20 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
 
     def test_joined_existing_multiclient(self, mock_resp):
         """Test multi-client sessions count as joins."""
-        response = dict(self.livestream_response, is_multi_client_live_view=True)
+        response = dict(self.livestream_response, is_mclv=True, first_joiner=False)
         livestream = BlinkLiveStream(self.camera, response)
         self.assertTrue(livestream.info.joined_existing)
 
-    def test_joined_existing_available_join(self, mock_resp):
-        """Test available joinable sessions count as joins."""
-        response = dict(
-            self.livestream_response,
-            join_available=True,
-            join_state="available",
-            first_joiner=False,
-            is_multi_client_live_view=False,
-        )
+    def test_joined_existing_first_joiner(self, mock_resp):
+        """Test the first client of a multi-client session is not a join."""
+        response = dict(self.livestream_response, is_mclv=True, first_joiner=True)
         livestream = BlinkLiveStream(self.camera, response)
-        self.assertTrue(livestream.info.joined_existing)
-        self.assertEqual(livestream.info.join_state, "available")
+        self.assertFalse(livestream.info.joined_existing)
+
+    def test_joined_existing_ignores_join_available(self, mock_resp):
+        """Test a new session that others can join is not a join."""
+        self.assertTrue(self.livestream.info.join_available)
+        self.assertFalse(self.livestream.info.joined_existing)
 
     def test_join_fields_parsed(self, mock_resp):
         """Test join availability fields are preserved."""
