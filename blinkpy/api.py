@@ -725,6 +725,7 @@ async def http_get(
     :param stream: Stream response? True/FALSE
     :param json: Return json response? TRUE/False
     :param is_retry: Is this part of a re-auth attempt?
+    :param timeout: Request timeout, passed on to Auth.query
     """
     _LOGGER.debug("Making GET request to %s", url)
     return await blink.auth.query(
@@ -734,6 +735,7 @@ async def http_get(
         stream=stream,
         json_resp=json,
         is_retry=is_retry,
+        timeout=timeout,
     )
 
 
@@ -745,6 +747,7 @@ async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TI
     :param is_retry: Is this part of a re-auth attempt?
     :param data: str body for post request
     :param json: Return json response? TRUE/False
+    :param timeout: Request timeout, passed on to Auth.query
     """
     _LOGGER.debug("Making POST request to %s", url)
     return await blink.auth.query(
@@ -754,6 +757,7 @@ async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TI
         is_retry=is_retry,
         json_resp=json,
         data=data,
+        timeout=timeout,
     )
 
 
