@@ -5,6 +5,7 @@ from unittest import IsolatedAsyncioTestCase
 from blinkpy import api
 from blinkpy.blinkpy import Blink, util
 from blinkpy.auth import Auth
+from blinkpy.helpers import constants as const
 import tests.mock_responses as mresp
 
 COMMAND_RESPONSE = {"network_id": "12345", "id": "54321"}
@@ -335,3 +336,25 @@ class TestAPI(IsolatedAsyncioTestCase):
 
         response = await api.wait_for_command(self.blink, None)
         self.assertFalse(response)
+
+    async def test_http_get_forwards_timeout(self, mock_resp):
+        """Test http_get passes its timeout on to Auth.query."""
+        mock_resp.return_value = {}
+        await api.http_get(self.blink, "https://example.com", timeout=90)
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], 90)
+        await api.http_get(self.blink, "https://example.com")
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], const.TIMEOUT)
+
+    async def test_http_post_forwards_timeout(self, mock_resp):
+        """Test http_post passes its timeout on to Auth.query."""
+        mock_resp.return_value = {}
+        await api.http_post(self.blink, "https://example.com", timeout=90)
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], 90)
+        await api.http_post(self.blink, "https://example.com")
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], const.TIMEOUT)
+
+    async def test_media_downloads_get_media_timeout(self, mock_resp):
+        """Test a clip download reaches Auth.query with TIMEOUT_MEDIA."""
+        mock_resp.return_value = mresp.MockResponse({}, 200)
+        await self.blink.do_http_get("/api/v3/media/clip.mp4")
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], const.TIMEOUT_MEDIA)
