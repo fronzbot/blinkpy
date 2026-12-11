@@ -288,6 +288,66 @@ class TestAPI(IsolatedAsyncioTestCase):
         )
         self.assertEqual(response, status)
 
+    async def test_request_local_storage_delete_all(self, mock_resp):
+        """Test deleting all local storage clips."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_delete_all(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "delete")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/networks/network/sync_modules/sync_id/local_storage")
+        )
+
+    async def test_request_local_storage_format(self, mock_resp):
+        """Test formatting the local storage drive."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_format(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "post")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/sync_modules/sync_id/local_storage/format")
+        )
+
+    async def test_request_local_storage_eject(self, mock_resp):
+        """Test ejecting the local storage drive."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_eject(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "post")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/sync_modules/sync_id/local_storage/eject")
+        )
+
+    async def test_request_local_storage_mount(self, mock_resp):
+        """Test mounting the local storage drive."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_mount(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "post")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/sync_modules/sync_id/local_storage/mount")
+        )
+
     async def test_request_get_config(self, mock_resp):
         """Test request get config."""
         mock_resp.return_value = {"config": "values"}

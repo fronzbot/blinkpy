@@ -244,6 +244,25 @@ API steps
 
    * GET **{base_url}/api/v1/accounts/{account_id}/networks/{network_id}/sync_modules/{sync_id}/local_storage/manifest/{manifest_id}/clip/request/{clip_id}**
 
+5. Delete a single clip.
+
+   * POST **{base_url}/api/v1/accounts/{account_id}/networks/{network_id}/sync_modules/{sync_id}/local_storage/manifest/{manifest_id}/clip/delete/{clip_id}**
+
+6. Delete every clip, or manage the USB drive itself.
+
+   * DELETE **{base_url}/api/v1/accounts/{account_id}/networks/{network_id}/sync_modules/{sync_id}/local_storage**
+     deletes every clip, including clips that are missing from the manifest
+     (the Blink app's "Delete all" action).
+   * POST **{base_url}/api/v1/accounts/{account_id}/networks/{network_id}/sync_modules/{sync_id}/local_storage/format**
+     formats the drive.  This is destructive and erases all data on it.
+   * POST **{base_url}/api/v1/accounts/{account_id}/networks/{network_id}/sync_modules/{sync_id}/local_storage/eject**
+     safely ejects the drive.
+   * POST **{base_url}/api/v1/accounts/{account_id}/networks/{network_id}/sync_modules/{sync_id}/local_storage/mount**
+     mounts the drive.
+
+The routes in step 6 are not documented publicly.  They were identified by
+static analysis of the Blink Android app.
+
 
 
 .. |Build Status| image:: https://github.com/fronzbot/blinkpy/workflows/build/badge.svg
