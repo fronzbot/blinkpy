@@ -254,6 +254,20 @@ class TestAuth(IsolatedAsyncioTestCase):
         with self.assertRaises(UnauthorizedError):
             await self.auth.query("URL", "data", "headers", "post")
 
+    @mock.patch(
+        "blinkpy.auth.Auth.validate_response", mock.AsyncMock(return_value="ok")
+    )
+    async def test_query_delete(self):
+        """Test query sends a DELETE request for the delete request type."""
+        self.auth.session = mock.AsyncMock()
+
+        self.assertEqual(
+            await self.auth.query("URL", "data", "headers", "delete"), "ok"
+        )
+        self.auth.session.delete.assert_awaited_once_with(
+            url="URL", data="data", headers="headers", timeout=10
+        )
+
     @mock.patch("blinkpy.auth.Auth.validate_response")
     @mock.patch("blinkpy.auth.Auth.validate_login")
     async def test_query_refresh_token_exists(

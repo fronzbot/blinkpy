@@ -660,6 +660,100 @@ async def request_local_storage_clip(blink, network, sync_id, manifest_id, clip_
     return response
 
 
+async def request_local_storage_delete_all(blink, network, sync_id):
+    """
+    Delete all clips stored in a sync module's local storage.
+
+    This is the Blink app's "Delete all" action.  Unlike a per-clip delete it
+    does not need a manifest entry, so it also removes clips that are no
+    longer listed in the manifest (for example when a full drive reports an
+    empty clip list).
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.  The request is destructive and cannot
+    be undone.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage"
+    )
+    response = await http_delete(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
+async def request_local_storage_format(blink, network, sync_id):
+    """
+    Format the USB drive attached to a sync module.
+
+    Destructive: every clip and any other data on the drive is erased.  This
+    is a last resort, for example when the drive contains files that are not
+    present in the manifest.
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage/format"
+    )
+    response = await http_post(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
+async def request_local_storage_eject(blink, network, sync_id):
+    """
+    Safely eject the USB drive attached to a sync module.
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage/eject"
+    )
+    response = await http_post(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
+async def request_local_storage_mount(blink, network, sync_id):
+    """
+    Mount the USB drive attached to a sync module.
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage/mount"
+    )
+    response = await http_post(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
 async def request_get_config(blink, network, camera_id, product_type="owl"):
     """
     Get camera configuration.
@@ -754,6 +848,24 @@ async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TI
         is_retry=is_retry,
         json_resp=json,
         data=data,
+    )
+
+
+async def http_delete(blink, url, is_retry=False, json=True):
+    """
+    Perform an http delete request.
+
+    :param url: URL to perform delete request.
+    :param is_retry: Is this part of a re-auth attempt?
+    :param json: Return json response? TRUE/False
+    """
+    _LOGGER.debug("Making DELETE request to %s", url)
+    return await blink.auth.query(
+        url=url,
+        headers=blink.auth.header,
+        reqtype="delete",
+        is_retry=is_retry,
+        json_resp=json,
     )
 
 

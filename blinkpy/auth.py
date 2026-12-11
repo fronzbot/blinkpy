@@ -253,7 +253,7 @@ class Auth:
         :param url: URL to perform request
         :param data: Data to send
         :param headers: Headers to send
-        :param reqtype: Can be 'get' or 'post' (default: 'get')
+        :param reqtype: Can be 'get', 'post' or 'delete' (default: 'get')
         :param stream: Stream response? True/FALSE
         :param json_resp: Return JSON response? TRUE/False
         :param is_retry: Is this part of a re-auth attempt? True/FALSE
@@ -271,6 +271,10 @@ class Auth:
 
             if reqtype == "get":
                 response = await self.session.get(
+                    url=url, data=data, headers=headers, timeout=timeout
+                )
+            elif reqtype == "delete":
+                response = await self.session.delete(
                     url=url, data=data, headers=headers, timeout=timeout
                 )
             else:
