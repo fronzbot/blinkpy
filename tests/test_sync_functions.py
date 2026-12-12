@@ -201,6 +201,30 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.assertEqual(sync_module.motion, {"foo": False})
 
     @pytest.mark.asyncio
+    async def test_check_new_videos_startup_does_not_fire_old_clip(self, mock_resp):
+        """Test pre-startup clips in lookback window seed without firing motion."""
+        sync_module = self.blink.sync["test"]
+        sync_module.cameras = {"foo": None}
+        sync_module.motion_interval = 1
+        sync_module.blink.last_refresh = 1000
+
+        pre_startup_clip = {
+            "id": 99,
+            "device_name": "foo",
+            "media": "/foo/old.mp4",
+            "created_at": "1970-01-01T00:15:50+00:00",
+            "clip_length": 20,
+        }
+        mock_resp.return_value = {"media": [pre_startup_clip]}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": False})
+
+        # Second refresh still sees the same clip in lookback window; must stay False.
+        sync_module.blink.last_refresh = 1010
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": False})
+
+    @pytest.mark.asyncio
     async def test_sync_start(self, mock_resp):
         """Test sync start function."""
         mock_resp.side_effect = self.mock_start

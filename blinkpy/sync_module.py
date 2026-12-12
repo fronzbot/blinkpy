@@ -48,7 +48,7 @@ class BlinkSyncModule:
         # A dictionary where keys are the camera names, and
         # values are lists of recent clips.
         self.last_records = {}
-        self._seen_cloud_clips = set()
+        self._seen_cloud_clips = None
         self.camera_list = camera_list
         self.available = False
         # type_key_map is only for the mini's and the doorbells.
@@ -349,6 +349,8 @@ class BlinkSyncModule:
             _LOGGER.warning("Could not check for motion. Response: %s", resp)
             return False
 
+        cutoff = self.blink.last_refresh if self._seen_cloud_clips is None else interval
+        seen_clips = self._seen_cloud_clips or set()
         seen_in_response = set()
         for entry in info:
             try:
@@ -361,8 +363,8 @@ class BlinkSyncModule:
                     else (clip_url, timestamp)
                 )
                 seen_in_response.add(clip_key)
-                if clip_key not in self._seen_cloud_clips and self.is_new_cloud_video(
-                    entry, since=interval
+                if clip_key not in seen_clips and self.is_new_cloud_video(
+                    entry, since=cutoff
                 ):
                     self.motion[name] = True and self.arm
                     record = {"clip": clip_url, "time": timestamp}
