@@ -167,6 +167,40 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.assertEqual(sync_module.last_records, expected_result)
 
     @pytest.mark.asyncio
+    async def test_check_new_videos_late_cloud_clip(self, mock_resp):
+        """Test late cloud clips in the lookback window are reported once."""
+        sync_module = self.blink.sync["test"]
+        sync_module.cameras = {"foo": None}
+        sync_module.motion_interval = 1
+        sync_module.blink.last_refresh = 1000
+
+        # Refresh 1: clip hasn't reached the cloud yet.
+        mock_resp.return_value = {"media": []}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": False})
+
+        # Refresh 2: clip created at 950s, length 20s (ended 970s < 1000s).
+        late_clip = {
+            "id": 42,
+            "device_name": "foo",
+            "media": "/foo/late.mp4",
+            "created_at": "1970-01-01T00:15:50+00:00",
+            "clip_length": 20,
+        }
+        mock_resp.return_value = {"media": [late_clip]}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": True})
+        self.assertEqual(
+            sync_module.last_records["foo"],
+            [{"clip": "/foo/late.mp4", "time": "1970-01-01T00:15:50+00:00"}],
+        )
+
+        # Refresh 3: same clip is still in lookback window, must not re-trigger motion.
+        sync_module.blink.last_refresh = 1010
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": False})
+
+    @pytest.mark.asyncio
     async def test_sync_start(self, mock_resp):
         """Test sync start function."""
         mock_resp.side_effect = self.mock_start
