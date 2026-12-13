@@ -357,7 +357,7 @@ class BlinkCamera:
                 # This is the old API and has the full url
                 thumb_string = f"{thumb_addr}.jpg"
                 # Check that new full api url has not been returned:
-                if thumb_addr.endswith("&ext="):
+                if thumb_addr.endswith("&ext=") or "?ts=" in thumb_addr:
                     thumb_string = thumb_addr
 
             if thumb_string is not None:
