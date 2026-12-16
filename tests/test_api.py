@@ -190,48 +190,38 @@ class TestAPI(IsolatedAsyncioTestCase):
         )
 
     async def test_request_camera_snooze(self, mock_resp):
-        """Test camera snooze request."""
+        """Test camera snooze request routes each product type to its URL."""
         mock_resp.return_value = {"message": "Camera snoozed"}
-        # Test catalina camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "catalina", '{"snooze_time": 300}'
+        url_root = (
+            f"{self.blink.urls.base_url}/api/v1/accounts/"
+            f"{self.blink.account_id}/networks/network"
         )
-        self.assertEqual(response, {"message": "Camera snoozed"})
-        # Test sedona camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "sedona", '{"snooze_time": 300}'
-        )
-        self.assertEqual(response, {"message": "Camera snoozed"})
-        # Test sonoran camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "sonoran", '{"snooze_time": 300}'
-        )
-        self.assertEqual(response, {"message": "Camera snoozed"})
-        # Test owl camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "owl", '{"snooze_time": 300}'
-        )
-        self.assertEqual(response, {"message": "Camera snoozed"})
-        # Test hawk camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "hawk", '{"snooze_time": 300}'
-        )
-        self.assertEqual(response, {"message": "Camera snoozed"})
-        # Test chickadee camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "chickadee", '{"snooze_time": 300}'
-        )
-        self.assertEqual(response, {"message": "Camera snoozed"})
-        # Test doorbell camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "doorbell", '{"snooze_time": 300}'
-        )
-        self.assertEqual(response, {"message": "Camera snoozed"})
-        # Test lotus camera
-        response = await api.request_camera_snooze(
-            self.blink, "network", "camera_id", "lotus", '{"snooze_time": 300}'
-        )
-        self.assertEqual(response, {"message": "Camera snoozed"})
+        # Must match the product_lookup table in api.request_camera_snooze.
+        product_to_segment = {
+            "catalina": "cameras",
+            "sedona": "cameras",
+            "sonoran": "cameras",
+            "owl": "owls",
+            "hawk": "owls",
+            "chickadee": "owls",
+            "mini": "owls",
+            "doorbell": "doorbells",
+            "lotus": "doorbells",
+        }
+        for product_type, segment in product_to_segment.items():
+            mock_resp.reset_mock()
+            response = await api.request_camera_snooze(
+                self.blink,
+                "network",
+                "camera_id",
+                product_type,
+                '{"snooze_time": 300}',
+            )
+            self.assertEqual(response, {"message": "Camera snoozed"})
+            self.assertEqual(
+                mock_resp.call_args.kwargs["url"],
+                f"{url_root}/{segment}/camera_id/snooze",
+            )
         # Test unsupported camera type
         self.assertIsNone(
             await api.request_camera_snooze(

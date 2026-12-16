@@ -382,7 +382,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "catalina"
         self.camera.network_id = "5678"
         self.camera.camera_id = "1234"
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     async def test_camera_snoozed_owl(self, mock_resp):
@@ -392,7 +392,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.blink.homescreen = {
             "owls": [{"id": "1234", "snooze": "2026-02-15T12:00:00+00:00"}]
         }
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     async def test_camera_snoozed_owl_false(self, mock_resp):
@@ -402,7 +402,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.blink.homescreen = {
             "owls": [{"id": "1234", "snooze": "2026-02-15T12:00:00+00:00"}]
         }
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)
 
     async def test_camera_snoozed_doorbell(self, mock_resp):
@@ -412,7 +412,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.blink.homescreen = {
             "doorbells": [{"id": "5678", "snooze": "2026-02-15T12:00:00+00:00"}]
         }
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     async def test_camera_snoozed_lotus(self, mock_resp):
@@ -422,7 +422,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.blink.homescreen = {
             "doorbells": [{"id": "5678", "snooze": "2026-02-15T12:00:00+00:00"}]
         }
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     async def test_camera_snoozed_hawk(self, mock_resp):
@@ -432,7 +432,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.blink.homescreen = {
             "owls": [{"id": "1234", "snooze": "2026-02-15T12:00:00+00:00"}]
         }
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     @mock.patch(
@@ -446,7 +446,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "sedona"
         self.camera.network_id = "5678"
         self.camera.camera_id = "1234"
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     async def test_camera_snoozed_boolean_true(self, mock_resp):
@@ -454,7 +454,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "owl"
         self.camera.camera_id = "1234"
         self.blink.homescreen = {"owls": [{"id": "1234", "snooze": True}]}
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     async def test_camera_snoozed_boolean_false(self, mock_resp):
@@ -462,7 +462,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "owl"
         self.camera.camera_id = "1234"
         self.blink.homescreen = {"owls": [{"id": "1234", "snooze": False}]}
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)
 
     async def test_camera_snoozed_mini(self, mock_resp):
@@ -472,7 +472,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.blink.homescreen = {
             "owls": [{"id": "1234", "snooze": "2026-02-15T12:00:00+00:00"}]
         }
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertTrue(result)
 
     async def test_camera_snoozed_mini_false(self, mock_resp):
@@ -482,7 +482,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.blink.homescreen = {
             "owls": [{"id": "1234", "snooze": "2026-02-15T12:00:00+00:00"}]
         }
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)
 
     async def test_camera_snoozed_empty_homescreen(self, mock_resp):
@@ -490,7 +490,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "owl"
         self.camera.camera_id = "1234"
         self.blink.homescreen = {"owls": []}
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)
 
     async def test_camera_snoozed_missing_collection(self, mock_resp):
@@ -498,7 +498,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "doorbell"
         self.camera.camera_id = "5678"
         self.blink.homescreen = {"owls": []}
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)
 
     @mock.patch(
@@ -510,7 +510,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "catalina"
         self.camera.network_id = "5678"
         self.camera.camera_id = "1234"
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)
 
     @mock.patch(
@@ -522,7 +522,7 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "catalina"
         self.camera.network_id = "5678"
         self.camera.camera_id = "1234"
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)
 
     @mock.patch(
@@ -534,5 +534,5 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.camera.product_type = "catalina"
         self.camera.network_id = "5678"
         self.camera.camera_id = "1234"
-        result = await self.camera.snoozed
+        result = await self.camera.snoozed()
         self.assertFalse(result)

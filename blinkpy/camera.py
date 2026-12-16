@@ -196,7 +196,6 @@ class BlinkCamera:
             return await res.json()
         return None
 
-    @property
     async def snoozed(self):
         """Return snooze status as boolean."""
         response_data = None
