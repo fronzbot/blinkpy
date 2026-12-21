@@ -1,4 +1,4 @@
-ruff==0.17.6
+ruff==0.17.8
 black==26.10.1
 build==1.6.1
 coverage==7.16.2
