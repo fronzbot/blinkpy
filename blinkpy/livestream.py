@@ -206,6 +206,24 @@ class BlinkLiveStream:
         """Check if the stream is active."""
         return self.server and self.server.is_serving()
 
+    @property
+    def is_joinable(self):
+        """Check if new clients can still join the stream.
+
+        A stream that is not connected to the target yet can be joined, so
+        clients can join before feed() starts. Once the stream was closed or
+        stopped, or the target ended the connection, it cannot be joined
+        anymore and a new LiveView session is needed.
+        """
+        if self._closed:
+            return False
+        if self.target_writer is None:
+            return True
+        return not (
+            self.target_writer.is_closing()
+            or (self.target_reader is not None and self.target_reader.at_eof())
+        )
+
     async def feed(self):
         """Connect to and stream from the target server."""
         await self.auth()

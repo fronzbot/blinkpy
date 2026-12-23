@@ -203,6 +203,35 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
         mock_server.is_serving.return_value = False
         self.assertFalse(self.livestream.is_serving)
 
+    def test_is_joinable_property(self, mock_resp):
+        """Test is_joinable property."""
+        # Not connected to the target yet
+        self.assertTrue(self.livestream.is_joinable)
+
+        # Connected to the target
+        mock_reader = mock.Mock()
+        mock_reader.at_eof.return_value = False
+        mock_writer = mock.Mock()
+        mock_writer.is_closing.return_value = False
+        self.livestream.target_reader = mock_reader
+        self.livestream.target_writer = mock_writer
+        self.assertTrue(self.livestream.is_joinable)
+
+        # Target ended the connection
+        mock_reader.at_eof.return_value = True
+        self.assertFalse(self.livestream.is_joinable)
+
+        # Target connection closed, e.g. by stop()
+        mock_reader.at_eof.return_value = False
+        mock_writer.is_closing.return_value = True
+        self.assertFalse(self.livestream.is_joinable)
+
+    async def test_is_joinable_after_aclose(self, mock_resp):
+        """Test a closed stream cannot be joined, even before it connected."""
+        with mock.patch.object(self.livestream, "_mark_command_done"):
+            await self.livestream.aclose()
+        self.assertFalse(self.livestream.is_joinable)
+
     @mock.patch("asyncio.open_connection")
     @mock.patch("ssl.SSLContext")
     @mock.patch("blinkpy.api.request_command_status")
