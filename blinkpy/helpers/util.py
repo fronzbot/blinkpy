@@ -7,7 +7,6 @@ import time
 import secrets
 import re
 from asyncio import sleep
-from calendar import timegm
 from collections.abc import MutableMapping
 from datetime import datetime, timezone
 from functools import wraps
@@ -61,10 +60,12 @@ def time_to_seconds(timestamp):
     """Convert TIMESTAMP_FORMAT time to seconds."""
     try:
         dtime = dateutil.parser.isoparse(timestamp)
-    except ValueError:
+    except (ValueError, TypeError):
         _LOGGER.error("Incorrect timestamp format for conversion: %s.", timestamp)
         return False
-    return timegm(dtime.timetuple())
+    if dtime.tzinfo is None:
+        dtime = dtime.replace(tzinfo=timezone.utc)
+    return int(dtime.timestamp())
 
 
 def get_time(time_to_convert=None):
@@ -182,8 +183,9 @@ class Throttle:
             if force or last_call_delta > self.throttle_time:
                 self.last_call = now
             else:
-                self.last_call = now + last_call_delta
-                await sleep(self.throttle_time - last_call_delta)
+                wait_time = max(0, self.throttle_time - last_call_delta)
+                self.last_call = now + wait_time
+                await sleep(wait_time)
 
             return await method(*args, **kwargs)
 
