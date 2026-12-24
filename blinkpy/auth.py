@@ -71,6 +71,7 @@ class Auth:
         self._agent = agent
         self._app_build = app_build
         self.accept_language = accept_language
+        self._oauth_v2 = False
         self.session = session if session else ClientSession()
         self._refresh_lock = asyncio.Lock()
 
@@ -162,6 +163,16 @@ class Auth:
             _LOGGER.info(
                 f"{'Refreshing' if refresh else 'Obtaining'} authentication token."
             )
+            if refresh and self._oauth_v2 and self.refresh_token and self.hardware_id:
+                token_data = await api.oauth_refresh_token(
+                    self, self.refresh_token, self.hardware_id
+                )
+                if not token_data:
+                    raise TokenRefreshFailed
+                await self._process_token_data(token_data)
+                self.is_errored = False
+                return True
+
             self.login_response = await self.login(refresh=refresh)
             self.extract_login_info()
 
@@ -391,6 +402,7 @@ class Auth:
 
     async def _process_token_data(self, token_data):
         """Process token response data."""
+        self._oauth_v2 = True
         self.token = token_data.get("access_token")
         self.refresh_token = token_data.get("refresh_token")
 
