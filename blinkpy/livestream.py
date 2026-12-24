@@ -368,7 +368,8 @@ class BlinkLiveStream:
             _LOGGER.exception("Error while handling client")
         finally:
             # Client disconnecting
-            self.clients.remove(client_writer)
+            if client_writer in self.clients:
+                self.clients.remove(client_writer)
             if not client_writer.is_closing():
                 client_writer.close()
 
@@ -431,10 +432,17 @@ class BlinkLiveStream:
 
                 # Send data to all connected clients
                 _LOGGER.debug("Sending %d bytes to clients", len(data))
-                for writer in self.clients:
+                for writer in list(self.clients):
                     if not writer.is_closing():
-                        writer.write(data)
-                        await writer.drain()
+                        try:
+                            writer.write(data)
+                            await writer.drain()
+                        except (ConnectionResetError, BrokenPipeError, OSError):
+                            _LOGGER.debug("Client write failed, removing client")
+                            if writer in self.clients:
+                                self.clients.remove(writer)
+                            if not writer.is_closing():
+                                writer.close()
 
                 # Yield control to the event loop
                 await asyncio.sleep(0)
@@ -510,6 +518,11 @@ class BlinkLiveStream:
                     self.camera.sync.blink, self.camera.network_id, self.command_id
                 )
                 _LOGGER.debug("Polling response: %s", response)
+
+                if not response:
+                    _LOGGER.warning("Polling command API returned empty response")
+                    await asyncio.sleep(self.polling_interval)
+                    continue
 
                 # Check if the response is successful
                 if response.get("status_code", 0) != 908:
