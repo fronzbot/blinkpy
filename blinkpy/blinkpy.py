@@ -57,6 +57,7 @@ class Blink:
         motion_interval=DEFAULT_MOTION_INTERVAL,
         no_owls=False,
         session=None,
+        accept_language=None,
     ):
         """
         Initialize Blink system.
@@ -70,8 +71,10 @@ class Blink:
         :param no_owls: Disable searching for owl entries (blink mini cameras \
                         only known entity).  Prevents an unnecessary API call \
                         if you don't have these in your network.
+        :param accept_language: Optional Accept-Language header value for API \
+                                requests (e.g., "de-DE,de;q=0.9").
         """
-        self.auth = Auth(session=session)
+        self.auth = Auth(session=session, accept_language=accept_language)
         self.network_ids = []
         self.urls = None
         self.sync = CaseInsensitiveDict({})
@@ -496,7 +499,9 @@ class Blink:
             since_epochs=since_epochs,
         )
 
-    async def get_videos_metadata(self, since=None, camera="all", stop=10):
+    async def get_videos_metadata(
+        self, since=None, camera="all", stop=10, accept_language=None
+    ):
         """
         Fetch and return video metadata.
 
@@ -505,6 +510,8 @@ class Blink:
                       July 28th 2018 at 12:33:00
         :param stop: Page to stop on (default page 10).
                      A page has up to 200 clips. The number can change.
+        :param accept_language: Optional Accept-Language header override
+                                (e.g., "de-DE,de;q=0.9").
         """
         videos = []
         if since is None:
@@ -517,9 +524,15 @@ class Blink:
         _LOGGER.info("Retrieving videos since %s", formatted_date)
 
         pagination_key = None
+        clip_kwargs = (
+            {"accept_language": accept_language} if accept_language is not None else {}
+        )
         for page in range(1, stop):
             response = await api.request_clips(
-                self, time=since_epochs, pagination_key=pagination_key
+                self,
+                time=since_epochs,
+                pagination_key=pagination_key,
+                **clip_kwargs,
             )
             _LOGGER.debug("Processing page %s", page)
             try:

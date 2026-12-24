@@ -225,6 +225,19 @@ Additional Camera Controls
         file_pattern="${created}_${name}.mp4",
     )
 
+Video metadata and AI descriptions
+----------------------------------
+
+``Blink.get_videos_metadata()`` returns clip metadata including AI video descriptions in the ``ai_vd`` field (``full_description`` and ``short_description``) when available. By default, descriptions are returned in English; pass ``accept_language`` to ``Blink()`` or ``get_videos_metadata()`` to request another language:
+
+.. code:: python
+
+    blink = Blink(accept_language="de-DE,de;q=0.9")
+    clips = await blink.get_videos_metadata(since="2026/12/01 00:00")
+    for clip in clips:
+        ai_desc = clip.get("ai_vd", {})
+        print(ai_desc.get("short_description"), ai_desc.get("full_description"))
+
 Arming Blink
 ============
 

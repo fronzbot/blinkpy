@@ -407,15 +407,18 @@ async def request_videos(blink, time=None, page=0):
     return response
 
 
-async def request_clips(blink, time=None, pagination_key=None):
+async def request_clips(blink, time=None, pagination_key=None, accept_language=None):
     """
     Perform a request for one page of clips (media entries with a video).
 
     :param blink: Blink instance.
     :param time: Get clips since this time.  In epoch seconds.
     :param pagination_key: Key of the page to get, from the previous response.
+    :param accept_language: Optional Accept-Language header override.
     """
-    page = await _request_clip_page(blink, time, pagination_key)
+    page = await _request_clip_page(
+        blink, time, pagination_key, accept_language=accept_language
+    )
     for _ in range(MAX_EMPTY_PAGES):
         if (
             page is None
@@ -424,20 +427,24 @@ async def request_clips(blink, time=None, pagination_key=None):
         ):
             break
         pagination_key = page["pagination_key"]
-        page = await _request_clip_page(blink, time, pagination_key)
+        page = await _request_clip_page(
+            blink, time, pagination_key, accept_language=accept_language
+        )
     return page
 
 
-async def _request_clip_page(blink, time, pagination_key):
+async def _request_clip_page(blink, time, pagination_key, accept_language=None):
     """Request one page of the media list. Keep only the entries with a video."""
-    page = await _request_media_page(blink, time, pagination_key)
+    page = await _request_media_page(
+        blink, time, pagination_key, accept_language=accept_language
+    )
     if page is None:
         return None
     clips = [entry for entry in page["media"] if entry.get("media")]
     return {"media": clips, "pagination_key": page.get("pagination_key")}
 
 
-async def _request_media_page(blink, time, pagination_key):
+async def _request_media_page(blink, time, pagination_key, accept_language=None):
     """Request one page of the media list."""
     query = {"start_time": get_time(time)}
     if pagination_key:
@@ -446,7 +453,10 @@ async def _request_media_page(blink, time, pagination_key):
         f"{blink.urls.base_url}/api/v4/accounts/{blink.account_id}"
         f"/media?{urlencode(query)}"
     )
-    response = await http_post(blink, url)
+    headers = None
+    if accept_language:
+        headers = {**(blink.auth.header or {}), "Accept-Language": accept_language}
+    response = await http_post(blink, url, headers=headers)
     if not isinstance(response, dict) or not isinstance(response.get("media"), list):
         return None
     for entry in response["media"]:
@@ -846,7 +856,9 @@ async def http_get(
     )
 
 
-async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TIMEOUT):
+async def http_post(
+    blink, url, is_retry=False, data=None, json=True, timeout=TIMEOUT, headers=None
+):
     """
     Perform an http post request.
 
@@ -854,11 +866,12 @@ async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TI
     :param is_retry: Is this part of a re-auth attempt?
     :param data: str body for post request
     :param json: Return json response? TRUE/False
+    :param headers: Optional request headers (defaults to blink.auth.header)
     """
     _LOGGER.debug("Making POST request to %s", url)
     return await blink.auth.query(
         url=url,
-        headers=blink.auth.header,
+        headers=blink.auth.header if headers is None else headers,
         reqtype="post",
         is_retry=is_retry,
         json_resp=json,

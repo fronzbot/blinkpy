@@ -39,6 +39,7 @@ class Auth:
         agent=DEFAULT_USER_AGENT,
         app_build=APP_BUILD,
         callback=None,
+        accept_language=None,
     ):
         """
         Initialize auth handler.
@@ -68,6 +69,7 @@ class Auth:
         self.no_prompt = no_prompt
         self._agent = agent
         self._app_build = app_build
+        self.accept_language = accept_language
         self.session = session if session else ClientSession()
 
         # Callback to notify on token refresh
@@ -100,12 +102,15 @@ class Auth:
         """Return authorization header."""
         if self.token is None:
             return None
-        return {
+        headers = {
             # "APP-BUILD": self._app_build,
             "Authorization": f"Bearer {self.token}",
             # "User-Agent": self._agent,
             "Content-Type": "application/json",
         }
+        if self.accept_language:
+            headers["Accept-Language"] = self.accept_language
+        return headers
 
     def validate_login(self):
         """Check login information and prompt if not available."""
