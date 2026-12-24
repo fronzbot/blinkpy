@@ -448,10 +448,12 @@ async def test_request_login_sends_2fa_code_header():
 async def test_oauth_parser_handles_chunked_script_data():
     """Test OAuthArgsParser extracts csrf-token across multiple handle_data calls."""
     parser = OAuthArgsParser()
-    parser.feed('<script id="oauth-args" type="application/json">')
-    parser.feed('{"csrf-')
-    parser.feed('token": "chunked_csrf"}')
-    parser.feed("</script>")
+    parser.handle_starttag(
+        "script", [("id", "oauth-args"), ("type", "application/json")]
+    )
+    parser.handle_data('{"csrf-')
+    parser.handle_data('token": "chunked_csrf"}')
+    parser.handle_endtag("script")
     assert parser.csrf_token == "chunked_csrf"
 
 
