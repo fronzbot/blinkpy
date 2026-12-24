@@ -1,5 +1,6 @@
 """Login handler for blink."""
 
+import asyncio
 import time
 import uuid
 import logging
@@ -69,6 +70,7 @@ class Auth:
         self._agent = agent
         self._app_build = app_build
         self.session = session if session else ClientSession()
+        self._refresh_lock = asyncio.Lock()
 
         # Callback to notify on token refresh
         self.callback = callback
@@ -235,8 +237,10 @@ class Auth:
 
     def need_refresh(self):
         """Check if token needs refresh."""
+        if self.refresh_token is None:
+            return False
         if self.expiration_date is None:
-            return self.refresh_token is not None
+            return True
 
         return self.expiration_date - time.time() < 60
 
@@ -264,14 +268,15 @@ class Auth:
         """
         try:
             if not skip_refresh_check and self.need_refresh():
-                await self.refresh_tokens(refresh=True)
+                async with self._refresh_lock:
+                    if self.need_refresh():
+                        await self.refresh_tokens(refresh=True)
+                        if self.callback is not None:
+                            self.callback()
 
-                if "Authorization" in headers:
+                if headers and "Authorization" in headers:
                     # update the authorization header with the new token
                     headers["Authorization"] = f"Bearer {self.token}"
-
-                if self.callback is not None:
-                    self.callback()
 
             if reqtype == "get":
                 response = await self.session.get(
@@ -342,6 +347,9 @@ class Auth:
         # Step 4: Login
         email = self.data.get("username")
         password = self.data.get("password")
+        if not email or not password:
+            _LOGGER.error("Username and password required for OAuth login")
+            return False
 
         login_result = await api.oauth_signin(self, email, password, csrf_token)
 
