@@ -721,3 +721,20 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         mock_del.return_value = mock.AsyncMock()
         mock_dl.return_value = False
         self.assertFalse(await item.download_video_delete(self.blink, "filename.mp4"))
+
+    async def test_update_cameras_resets_camera_type(self, mock_resp):
+        """Test update_cameras does not leak mini/doorbell type to later cameras."""
+        camera_list = [
+            {"name": "mini_cam", "id": "1", "type": "mini"},
+            {"name": "std_cam", "id": "2", "type": "xt2"},
+        ]
+        sync = BlinkSyncModule(self.blink, "test", "5678", camera_list)
+        with (
+            mock.patch.object(
+                sync, "get_camera_info", new_callable=mock.AsyncMock, return_value={}
+            ),
+            mock.patch.object(sync, "get_unique_info", return_value=None),
+        ):
+            self.assertTrue(await sync.update_cameras())
+        self.assertEqual(type(sync.cameras["mini_cam"]).__name__, "BlinkCameraMini")
+        self.assertEqual(type(sync.cameras["std_cam"]).__name__, "BlinkCamera")
