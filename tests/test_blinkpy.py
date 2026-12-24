@@ -650,6 +650,16 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
         self.assertFalse(await self.blink.start())
         self.assertFalse(await self.blink.start())
 
+    @mock.patch("blinkpy.blinkpy.Blink.get_homescreen")
+    @mock.patch("blinkpy.blinkpy.Blink.setup_post_verify", return_value=False)
+    async def test_refresh_returns_false_when_setup_post_verify_fails(
+        self, mock_setup_post_verify, mock_homescreen
+    ):
+        """Test refresh returns False when setup_post_verify fails."""
+        self.blink.available = False
+        self.assertFalse(await self.blink.refresh(force=True))
+        mock_homescreen.assert_not_called()
+
     @mock.patch("blinkpy.api.request_homescreen")
     @mock.patch("blinkpy.auth.Auth.startup")
     @mock.patch("blinkpy.blinkpy.Blink.setup_urls")
