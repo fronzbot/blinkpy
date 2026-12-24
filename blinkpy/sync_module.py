@@ -435,14 +435,18 @@ class BlinkSyncModule:
                 last_manifest_read = newest_clip_time.isoformat()
                 self._local_storage["last_manifest_read"] = last_manifest_read
                 _LOGGER.debug("Updated last_manifest_read to %s", last_manifest_read)
-        # We want to keep the last record when no new motion was detected.
+        # We want to keep the last record when no new motion was detected, or
+        # when all new records are older, e.g. a clip that was uploaded late.
         for camera in self.cameras:
-            # Check if there are no new records, indicating motion.
-            if len(self.last_records[camera]) == 0:
-                # If no new records, check if we had a previous last record.
-                if camera in last_record:
-                    # Put the last record back into the empty list.
-                    self.last_records[camera].append(last_record[camera])
+            if camera not in last_record:
+                continue
+            previous_time = time_to_seconds(last_record[camera]["time"])
+            if all(
+                time_to_seconds(record["time"]) < previous_time
+                for record in self.last_records[camera]
+            ):
+                # Put the last record back, so it stays the newest one.
+                self.last_records[camera].append(last_record[camera])
 
         return True
 
