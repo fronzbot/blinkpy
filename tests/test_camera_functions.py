@@ -406,3 +406,34 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         ]
         await self.camera.update(config, expire_clips=False, force=True)
         self.assertEqual(self.camera.battery_level, None)
+
+    async def test_night_vision_catalina_empty_and_missing_key(self, mock_resp):
+        """Test night_vision handles empty camera list or missing illuminator key."""
+        self.camera.product_type = "catalina"
+        mock_resp.return_value = {"camera": []}
+        res = await self.camera.night_vision
+        self.assertEqual(
+            res,
+            {
+                "night_vision_control": None,
+                "illuminator_enable": None,
+                "illuminator_enable_v2": None,
+            },
+        )
+
+    @mock.patch("blinkpy.api.request_camera_liveview", new_callable=mock.AsyncMock)
+    async def test_liveview_handles_none_or_missing_server(
+        self, mock_liveview, mock_resp
+    ):
+        """Test get_liveview/get_liveview_info/init_livestream guard missing server."""
+        mock_liveview.return_value = None
+        self.assertIsNone(await self.camera.get_liveview())
+        self.assertIsNone(await self.camera.get_liveview_info())
+        with self.assertRaises(ValueError):
+            await self.camera.init_livestream()
+
+        mock_liveview.return_value = {"message": "busy"}
+        self.assertIsNone(await self.camera.get_liveview())
+        self.assertIsNone(await self.camera.get_liveview_info())
+        with self.assertRaises(ValueError):
+            await self.camera.init_livestream()

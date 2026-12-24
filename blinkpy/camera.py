@@ -161,8 +161,9 @@ class BlinkCamera:
         if res is None:
             return None
         if self.product_type == "catalina":
-            res = res.get("camera", [{}])[0]
-        if res["illuminator_enable"] in [0, 1, 2]:
+            cameras = res.get("camera")
+            res = cameras[0] if cameras else {}
+        if res.get("illuminator_enable") in [0, 1, 2]:
             res["illuminator_enable"] = ["off", "on", "auto"][
                 res.get("illuminator_enable")
             ]
@@ -275,8 +276,11 @@ class BlinkCamera:
             camera_type=self.camera_type,
         )
         response = await self.get_media()
-        if response and response.status == 200:
-            self._cached_image = await response.read()
+        try:
+            if response and response.status == 200:
+                self._cached_image = await response.read()
+        finally:
+            self._release_response(response)
 
         return ret_val
 
@@ -424,13 +428,19 @@ class BlinkCamera:
 
         if new_thumbnail is not None and (update_cached_image or force_cache):
             response = await self.get_media()
-            if response and response.status == 200:
-                self._cached_image = await response.read()
+            try:
+                if response and response.status == 200:
+                    self._cached_image = await response.read()
+            finally:
+                self._release_response(response)
 
         if clip_addr is not None and (update_cached_video or force_cache):
             response = await self.get_media(media_type="video")
-            if response and response.status == 200:
-                self._cached_video = await response.read()
+            try:
+                if response and response.status == 200:
+                    self._cached_video = await response.read()
+            finally:
+                self._release_response(response)
 
         # Don't let the recent clips list grow without bound.
         if expire_clips:
@@ -467,9 +477,11 @@ class BlinkCamera:
             self.camera_id,
             camera_type=self.camera_type,
         )
+        if not response or "server" not in response:
+            return None
         return response["server"]
 
-    async def get_liveview_info(self, intent="liveview") -> LiveViewSessionInfo:
+    async def get_liveview_info(self, intent="liveview") -> LiveViewSessionInfo | None:
         """Get full LiveView session info (nothing thrown away)."""
         response = await api.request_camera_liveview(
             self.sync.blink,
@@ -478,6 +490,8 @@ class BlinkCamera:
             camera_type=self.camera_type,
             intent=intent,
         )
+        if not response or "server" not in response:
+            return None
         return LiveViewSessionInfo.from_response(response)
 
     @asynccontextmanager
@@ -502,9 +516,18 @@ class BlinkCamera:
             camera_type=self.camera_type,
             intent=intent,
         )
+        if not response or "server" not in response:
+            raise ValueError("Liveview response missing server")
         if not response["server"].startswith("immis://"):
             raise NotImplementedError("Unsupported: {}".format(response["server"]))
         return BlinkLiveStream(self, response)
+
+    @staticmethod
+    def _release_response(response):
+        """Release an aiohttp ClientResponse if present."""
+        release = getattr(response, "release", None)
+        if callable(release):
+            release()
 
     async def image_to_file(self, path):
         """
@@ -514,13 +537,18 @@ class BlinkCamera:
         """
         _LOGGER.debug("Writing image from %s to %s", self.name, path)
         response = await self.get_media()
-        if response and response.status == 200:
-            async with open(path, "wb") as imagefile:
-                await imagefile.write(await response.read())
-        elif response:
-            _LOGGER.error("Cannot write image to file, response %s", response.status)
-        else:
-            _LOGGER.error("No saved image exists for %s.", self.name)
+        try:
+            if response and response.status == 200:
+                async with open(path, "wb") as imagefile:
+                    await imagefile.write(await response.read())
+            elif response:
+                _LOGGER.error(
+                    "Cannot write image to file, response %s", response.status
+                )
+            else:
+                _LOGGER.error("No saved image exists for %s.", self.name)
+        finally:
+            self._release_response(response)
 
     async def video_to_file(self, path):
         """
@@ -530,13 +558,18 @@ class BlinkCamera:
         """
         _LOGGER.debug("Writing video from %s to %s", self.name, path)
         response = await self.get_media(media_type="video")
-        if response and response.status == 200:
-            async with open(path, "wb") as vidfile:
-                await vidfile.write(await response.read())
-        elif response:
-            _LOGGER.error("Cannot write video to file, response %s", response.status)
-        else:
-            _LOGGER.error("No saved video exists for %s.", self.name)
+        try:
+            if response and response.status == 200:
+                async with open(path, "wb") as vidfile:
+                    await vidfile.write(await response.read())
+            elif response:
+                _LOGGER.error(
+                    "Cannot write video to file, response %s", response.status
+                )
+            else:
+                _LOGGER.error("No saved video exists for %s.", self.name)
+        finally:
+            self._release_response(response)
 
     async def save_recent_clips(
         self, output_dir="/tmp", file_pattern="${created}_${name}.mp4"
