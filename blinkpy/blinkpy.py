@@ -12,6 +12,7 @@ owned by Immedia Inc., see www.blinkforhome.com for more information.
 blinkpy is in no way affiliated with Blink, nor Immedia Inc.
 """
 
+import asyncio
 import os.path
 import time
 import logging
@@ -370,10 +371,10 @@ class Blink:
             lotus_cameras = await self.setup_lotus()
             for camera in mini_cameras:
                 for network, camera_info in camera.items():
-                    all_cameras[network].append(camera_info)
+                    all_cameras.setdefault(network, []).append(camera_info)
             for camera in lotus_cameras:
                 for network, camera_info in camera.items():
-                    all_cameras[network].append(camera_info)
+                    all_cameras.setdefault(network, []).append(camera_info)
             return all_cameras
         except (KeyError, TypeError) as ex:
             _LOGGER.error("Unable to retrieve cameras from response %s", response)
@@ -654,6 +655,13 @@ class Blink:
                     continue
 
                 response = await self.do_http_get(address)
+                if response is None or response.status != 200:
+                    _LOGGER.error(
+                        "Unable to download video %s (status: %s)",
+                        address,
+                        response.status if response is not None else "None",
+                    )
+                    continue
                 async with aiofiles.open(filename, "wb") as vidfile:
                     await vidfile.write(await response.read())
 
@@ -664,7 +672,7 @@ class Blink:
                     f"Address: {address}, Filename: {filename}"
                 )
             if delay > 0:
-                time.sleep(delay)
+                await asyncio.sleep(delay)
 
 
 class BlinkSetupError(Exception):

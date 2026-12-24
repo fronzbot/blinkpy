@@ -208,6 +208,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         mock_req.return_value = {"media": result}
         mock_isfile.return_value = False
         self.blink.last_refresh = 0
+        self.blink.auth.session.get.return_value.status = 200
 
         aiofiles.threadpool.wrap.register(mock.MagicMock)(
             lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
@@ -324,6 +325,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         """Test download_videos skips watched clips when skip_watched=True."""
         mock_isfile.return_value = False
         self.blink.last_refresh = 0
+        self.blink.auth.session.get.return_value.status = 200
         clips = [
             {
                 "created_at": "2024-04-24T10:00:00+00:00",
@@ -358,6 +360,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             ) as mock_dl,
             mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
         ):
+            mock_dl.return_value.status = 200
             mock_dl.return_value.read = mock.AsyncMock(return_value=b"video")
             await self.blink.download_videos(
                 "/tmp", camera="foo", stop=2, delay=0, skip_watched=True
@@ -381,6 +384,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         """Test download_videos skips clips created before since."""
         mock_isfile.return_value = False
         self.blink.last_refresh = 0
+        self.blink.auth.session.get.return_value.status = 200
         clips = [
             {
                 "created_at": "2022-07-14T03:59:59+00:00",
@@ -419,6 +423,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             ) as mock_dl,
             mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
         ):
+            mock_dl.return_value.status = 200
             mock_dl.return_value.read = mock.AsyncMock(return_value=b"video")
             await self.blink.download_videos(
                 "/tmp",
@@ -453,3 +458,44 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
             sent_headers = mock_query.call_args.kwargs["headers"]
             self.assertEqual(sent_headers["Accept-Language"], "hr-HR,hr;q=0.9")
             self.assertNotIn("Accept-Language", self.blink.auth.header)
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_skips_failed_response(self, mock_isfile):
+        """Test download_videos skips writing files on None or non-200 response."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        self.blink.auth.session.get.return_value.status = 200
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/none.mp4",
+            },
+            {
+                "created_at": "2024-04-24T10:05:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/err500.mp4",
+            },
+        ]
+        err_resp = mock.MagicMock()
+        err_resp.status = 500
+        err_resp.read = mock.AsyncMock(return_value=b"error")
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink,
+                "do_http_get",
+                new_callable=mock.AsyncMock,
+                side_effect=[None, err_resp],
+            ),
+            mock.patch("aiofiles.threadpool.sync_open") as mock_open,
+        ):
+            await self.blink.download_videos("/tmp", camera="foo", stop=2, delay=0)
+            mock_open.assert_not_called()

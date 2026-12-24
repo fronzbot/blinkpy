@@ -628,6 +628,19 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
         for element in result["1234"]:
             self.assertTrue(element in expected["1234"])
 
+    @mock.patch("blinkpy.api.request_camera_usage")
+    async def test_setup_camera_list_mini_only_on_sync_network(self, mock_usage):
+        """Test setup_camera_list handles sync network with only mini cameras."""
+        self.blink.network_ids = ["1234"]
+        self.blink.homescreen = {
+            "owls": [{"name": "mini1", "network_id": 1234, "id": 999}]
+        }
+        mock_usage.return_value = {"networks": []}
+        result = await self.blink.setup_camera_list()
+        self.assertEqual(
+            result, {"1234": [{"name": "mini1", "id": "1234", "type": "mini"}]}
+        )
+
     @mock.patch("blinkpy.blinkpy.Blink.get_homescreen")
     @mock.patch("blinkpy.auth.Auth.startup")
     @mock.patch("blinkpy.blinkpy.Blink.setup_urls")
