@@ -332,6 +332,13 @@ async def request_homescreen(blink, **kwargs):
 
 
 @Throttle(seconds=MIN_THROTTLE_TIME)
+async def request_homescreen_v4(blink, **kwargs):
+    """Request the v4 homescreen, which has current data for newer models."""
+    url = f"{blink.urls.base_url}/api/v4/accounts/{blink.account_id}/homescreen"
+    return await http_get(blink, url, json=False)
+
+
+@Throttle(seconds=MIN_THROTTLE_TIME)
 async def request_sync_events(blink, network, **kwargs):
     """
     Request events from sync module.
