@@ -469,18 +469,19 @@ class BlinkCamera:
         )
         return response["server"]
 
-    async def get_liveview_info(self) -> LiveViewSessionInfo:
+    async def get_liveview_info(self, intent="liveview") -> LiveViewSessionInfo:
         """Get full LiveView session info (nothing thrown away)."""
         response = await api.request_camera_liveview(
             self.sync.blink,
             self.sync.network_id,
             self.camera_id,
             camera_type=self.camera_type,
+            intent=intent,
         )
         return LiveViewSessionInfo.from_response(response)
 
     @asynccontextmanager
-    async def liveview(self) -> AsyncIterator[BlinkLiveStream]:
+    async def liveview(self, intent="liveview") -> AsyncIterator[BlinkLiveStream]:
         """Start a LiveView session and close it on exit.
 
         Example::
@@ -489,16 +490,17 @@ class BlinkCamera:
                 async for chunk in stream.iter_mpegts():
                     ...
         """
-        async with await self.init_livestream() as stream:
+        async with await self.init_livestream(intent=intent) as stream:
             yield stream
 
-    async def init_livestream(self):
+    async def init_livestream(self, intent="liveview"):
         """Initialize livestream."""
         response = await api.request_camera_liveview(
             self.sync.blink,
             self.sync.network_id,
             self.camera_id,
             camera_type=self.camera_type,
+            intent=intent,
         )
         if not response["server"].startswith("immis://"):
             raise NotImplementedError("Unsupported: {}".format(response["server"]))
