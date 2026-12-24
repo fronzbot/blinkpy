@@ -104,6 +104,10 @@ class Blink:
         """Return the account id."""
         return self.auth.account_id
 
+    async def close(self):
+        """Close underlying auth session if owned by Blink."""
+        await self.auth.close()
+
     async def prompt_2fa(self):
         """Prompt user for two-factor authentication code."""
         code = input("Enter the two-factor authentication code: ")
