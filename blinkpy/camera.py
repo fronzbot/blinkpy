@@ -517,8 +517,10 @@ class BlinkCamera:
         if response and response.status == 200:
             async with open(path, "wb") as imagefile:
                 await imagefile.write(await response.read())
-        else:
+        elif response:
             _LOGGER.error("Cannot write image to file, response %s", response.status)
+        else:
+            _LOGGER.error("No saved image exists for %s.", self.name)
 
     async def video_to_file(self, path):
         """
