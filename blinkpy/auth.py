@@ -24,6 +24,10 @@ from blinkpy.helpers.constants import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class NotFoundError(ClientConnectionError):
+    """Exception raised when Blink returns HTTP 404."""
+
+
 class Auth:
     """Class to handle login communication."""
 
@@ -218,7 +222,7 @@ class Auth:
             if response.status in [101, 401]:
                 raise UnauthorizedError
             if response.status == 404:
-                raise ClientConnectionError
+                raise NotFoundError(f"{response.status} {response.reason}")
             json_data = await response.json()
         except (AttributeError, ValueError) as error:
             raise BlinkBadResponse from error
@@ -253,7 +257,7 @@ class Auth:
         :param url: URL to perform request
         :param data: Data to send
         :param headers: Headers to send
-        :param reqtype: Can be 'get' or 'post' (default: 'get')
+        :param reqtype: Can be 'get', 'post' or 'delete' (default: 'get')
         :param stream: Stream response? True/FALSE
         :param json_resp: Return JSON response? TRUE/False
         :param is_retry: Is this part of a re-auth attempt? True/FALSE
@@ -273,11 +277,21 @@ class Auth:
                 response = await self.session.get(
                     url=url, data=data, headers=headers, timeout=timeout
                 )
+            elif reqtype == "delete":
+                response = await self.session.delete(
+                    url=url, data=data, headers=headers, timeout=timeout
+                )
             else:
                 response = await self.session.post(
                     url=url, data=data, headers=headers, timeout=timeout
                 )
             return await self.validate_response(response, json_resp)
+        except NotFoundError as er:
+            _LOGGER.warning(
+                "Endpoint %s returned 404 (%s)",
+                url,
+                er,
+            )
         except (ClientConnectionError, TimeoutError) as er:
             _LOGGER.error(
                 "Connection error. Endpoint %s possibly down or throttled. Error: %s",

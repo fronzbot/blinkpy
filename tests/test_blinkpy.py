@@ -165,6 +165,131 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
             with self.assertRaises(BlinkSetupError):
                 await self.blink.get_homescreen()
 
+    @mock.patch("blinkpy.api.request_homescreen_v4")
+    @mock.patch("blinkpy.api.request_homescreen")
+    async def test_dunlin_filled_from_v4_homescreen(self, mock_home, mock_v4):
+        """A Mini Pan-Tilt 2K+ gets status, firmware and thumbnail from v4."""
+        mock_home.return_value = mresp.MockResponse(
+            {
+                "owls": [
+                    {
+                        "id": 1,
+                        "network_id": 10,
+                        "name": "SERIAL",
+                        "type": "dunlin",
+                        "status": "offline",
+                        "fw_version": "",
+                        "thumbnail": None,
+                    },
+                    {
+                        "id": 2,
+                        "network_id": 10,
+                        "name": "Mini",
+                        "type": "owl",
+                        "status": "online",
+                        "thumbnail": "/mini",
+                    },
+                ]
+            },
+            200,
+        )
+        mock_v4.return_value = mresp.MockResponse(
+            {
+                "owls": [
+                    {
+                        "id": 1,
+                        "network_id": 10,
+                        "name": "Pan-Tilt",
+                        "ring_device_type": "dunlin_camera",
+                        "status": "online",
+                        "fw_version": "cam-1.6.4422",
+                        "thumbnail_timestamp": 1765600000000,
+                    },
+                ]
+            },
+            200,
+        )
+        await self.blink.get_homescreen()
+        dunlin, mini = self.blink.homescreen["owls"]
+        self.assertEqual(dunlin["name"], "SERIAL")
+        self.assertEqual(dunlin["status"], "online")
+        self.assertEqual(dunlin["fw_version"], "cam-1.6.4422")
+        self.assertEqual(dunlin["thumbnail"], 1765600000000)
+        self.assertEqual(dunlin["ring_device_type"], "dunlin_camera")
+        self.assertEqual(mini["thumbnail"], "/mini")
+
+    @mock.patch("blinkpy.api.request_homescreen_v4")
+    @mock.patch("blinkpy.api.request_homescreen")
+    async def test_dunlin_v4_nested_device(self, mock_home, mock_v4):
+        """Values nested under "device" in the v4 entry are used too."""
+        mock_home.return_value = mresp.MockResponse(
+            {"owls": [{"id": 1, "network_id": 10, "name": "S", "type": "dunlin"}]}, 200
+        )
+        mock_v4.return_value = mresp.MockResponse(
+            {
+                "owls": [
+                    {
+                        "device": {
+                            "id": 1,
+                            "network_id": 10,
+                            "status": "online",
+                            "thumbnail": "/api/v3/media/x/thumbnail.jpg?ts=5&ext=",
+                        }
+                    }
+                ]
+            },
+            200,
+        )
+        await self.blink.get_homescreen()
+        owl = self.blink.homescreen["owls"][0]
+        self.assertEqual(owl["status"], "online")
+        self.assertEqual(owl["thumbnail"], "/api/v3/media/x/thumbnail.jpg?ts=5&ext=")
+
+    @mock.patch("blinkpy.api.request_homescreen_v4")
+    @mock.patch("blinkpy.api.request_homescreen")
+    async def test_no_v4_request_without_dunlin(self, mock_home, mock_v4):
+        """Accounts without a Pan-Tilt make no extra request."""
+        mock_home.return_value = mresp.MockResponse(
+            {"owls": [{"id": 2, "network_id": 10, "name": "Mini", "type": "owl"}]}, 200
+        )
+        await self.blink.get_homescreen()
+        mock_v4.assert_not_called()
+
+    @mock.patch("blinkpy.api.request_homescreen_v4")
+    @mock.patch("blinkpy.api.request_homescreen")
+    async def test_dunlin_v4_failure_keeps_v3(self, mock_home, mock_v4):
+        """A failed or ambiguous v4 response leaves the v3 entry alone."""
+        v3 = {
+            "owls": [
+                {
+                    "id": 1,
+                    "network_id": 10,
+                    "name": "S",
+                    "type": "dunlin",
+                    "status": "offline",
+                }
+            ]
+        }
+        for v4 in (
+            None,
+            mresp.MockResponse({}, 503, raise_error=ValueError),
+            mresp.MockResponse(
+                {
+                    "owls": [
+                        {"id": 1, "network_id": 10, "status": "a"},
+                        {"id": 1, "network_id": 10, "status": "b"},
+                    ]
+                },
+                200,
+            ),
+        ):
+            mock_home.return_value = mresp.MockResponse(
+                {"owls": [dict(v3["owls"][0])]}, 200
+            )
+            mock_v4.return_value = v4
+            await self.blink.get_homescreen()
+            self.assertEqual(self.blink.homescreen["owls"][0]["status"], "offline")
+
     def test_setup_urls(self):
         """Check setup of URLS."""
         self.blink.auth.region_id = "test"

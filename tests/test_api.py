@@ -2,6 +2,7 @@
 
 from unittest import mock
 from unittest import IsolatedAsyncioTestCase
+from json import loads
 from blinkpy import api
 from blinkpy.blinkpy import Blink, util
 from blinkpy.auth import Auth
@@ -288,6 +289,66 @@ class TestAPI(IsolatedAsyncioTestCase):
         )
         self.assertEqual(response, status)
 
+    async def test_request_local_storage_delete_all(self, mock_resp):
+        """Test deleting all local storage clips."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_delete_all(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "delete")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/networks/network/sync_modules/sync_id/local_storage")
+        )
+
+    async def test_request_local_storage_format(self, mock_resp):
+        """Test formatting the local storage drive."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_format(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "post")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/sync_modules/sync_id/local_storage/format")
+        )
+
+    async def test_request_local_storage_eject(self, mock_resp):
+        """Test ejecting the local storage drive."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_eject(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "post")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/sync_modules/sync_id/local_storage/eject")
+        )
+
+    async def test_request_local_storage_mount(self, mock_resp):
+        """Test mounting the local storage drive."""
+        mock_resp.side_effect = (COMMAND_RESPONSE, COMMAND_COMPLETE)
+        response = await api.request_local_storage_mount(
+            self.blink, "network", "sync_id"
+        )
+
+        self.assertEqual(response, COMMAND_RESPONSE)
+        self.assertEqual(mock_resp.call_args_list[0].kwargs["reqtype"], "post")
+        self.assertTrue(
+            mock_resp.call_args_list[0]
+            .kwargs["url"]
+            .endswith("/sync_modules/sync_id/local_storage/mount")
+        )
+
     async def test_request_get_config(self, mock_resp):
         """Test request get config."""
         mock_resp.return_value = {"config": "values"}
@@ -335,3 +396,43 @@ class TestAPI(IsolatedAsyncioTestCase):
 
         response = await api.wait_for_command(self.blink, None)
         self.assertFalse(response)
+
+    async def test_request_camera_liveview_intent(self, mock_resp):
+        """Test liveview intent override reaches the request body."""
+        captured = {}
+
+        async def fake_post(
+            blink, url, is_retry=False, data=None, json=True, timeout=None
+        ):
+            captured["url"] = url
+            captured["data"] = loads(data)
+            return {"command_id": 1, "network_id": "net"}
+
+        with mock.patch.object(api, "http_post", new=fake_post):
+            with mock.patch.object(api, "wait_for_command", return_value=True):
+                await api.request_camera_liveview(
+                    self.blink,
+                    "net",
+                    "cam",
+                    camera_type="mini",
+                    intent="extended_liveview",
+                )
+        self.assertIn("/owls/cam/liveview", captured["url"])
+        self.assertEqual(captured["data"]["intent"], "extended_liveview")
+
+    async def test_request_camera_liveview_default_intent(self, mock_resp):
+        """Test liveview defaults to the liveview intent."""
+        captured = {}
+
+        async def fake_post(
+            blink, url, is_retry=False, data=None, json=True, timeout=None
+        ):
+            captured["data"] = loads(data)
+            return {"command_id": 1, "network_id": "net"}
+
+        with mock.patch.object(api, "http_post", new=fake_post):
+            with mock.patch.object(api, "wait_for_command", return_value=True):
+                await api.request_camera_liveview(
+                    self.blink, "net", "cam", camera_type="mini"
+                )
+        self.assertEqual(captured["data"]["intent"], "liveview")

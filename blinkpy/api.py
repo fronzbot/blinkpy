@@ -332,6 +332,13 @@ async def request_homescreen(blink, **kwargs):
 
 
 @Throttle(seconds=MIN_THROTTLE_TIME)
+async def request_homescreen_v4(blink, **kwargs):
+    """Request the v4 homescreen, which has current data for newer models."""
+    url = f"{blink.urls.base_url}/api/v4/accounts/{blink.account_id}/homescreen"
+    return await http_get(blink, url, json=False)
+
+
+@Throttle(seconds=MIN_THROTTLE_TIME)
 async def request_sync_events(blink, network, **kwargs):
     """
     Request events from sync module.
@@ -488,7 +495,9 @@ async def request_camera_usage(blink):
     return await http_get(blink, url)
 
 
-async def request_camera_liveview(blink, network, camera_id, camera_type="", **kwargs):
+async def request_camera_liveview(
+    blink, network, camera_id, camera_type="", intent="liveview", **kwargs
+):
     """
     Request camera liveview.
 
@@ -496,9 +505,15 @@ async def request_camera_liveview(blink, network, camera_id, camera_type="", **k
     :param network: Sync module network id.
     :param camera_id: Camera ID of camera to request liveview from.
     :param camera_type: Camera type ("default", "mini", "doorbell").
+    :param intent: LiveView intent ("liveview" or "extended_liveview").
     """
     return await request_camera_action(
-        blink, network, camera_id, action="liveview", camera_type=camera_type
+        blink,
+        network,
+        camera_id,
+        action="liveview",
+        camera_type=camera_type,
+        intent=intent,
     )
 
 
@@ -660,6 +675,100 @@ async def request_local_storage_clip(blink, network, sync_id, manifest_id, clip_
     return response
 
 
+async def request_local_storage_delete_all(blink, network, sync_id):
+    """
+    Delete all clips stored in a sync module's local storage.
+
+    This is the Blink app's "Delete all" action.  Unlike a per-clip delete it
+    does not need a manifest entry, so it also removes clips that are no
+    longer listed in the manifest (for example when a full drive reports an
+    empty clip list).
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.  The request is destructive and cannot
+    be undone.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage"
+    )
+    response = await http_delete(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
+async def request_local_storage_format(blink, network, sync_id):
+    """
+    Format the USB drive attached to a sync module.
+
+    Destructive: every clip and any other data on the drive is erased.  This
+    is a last resort, for example when the drive contains files that are not
+    present in the manifest.
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage/format"
+    )
+    response = await http_post(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
+async def request_local_storage_eject(blink, network, sync_id):
+    """
+    Safely eject the USB drive attached to a sync module.
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage/eject"
+    )
+    response = await http_post(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
+async def request_local_storage_mount(blink, network, sync_id):
+    """
+    Mount the USB drive attached to a sync module.
+
+    The endpoint is not documented publicly; it was identified by static
+    analysis of the Blink Android app.
+
+    :param blink: Blink instance.
+    :param network: Sync module network id.
+    :param sync_id: ID of sync module.
+    """
+    url = (
+        f"{blink.urls.base_url}/api/v1/accounts/{blink.account_id}"
+        f"/networks/{network}/sync_modules/{sync_id}"
+        f"/local_storage/mount"
+    )
+    response = await http_post(blink, url)
+    await wait_for_command(blink, response)
+    return response
+
+
 async def request_get_config(blink, network, camera_id, product_type="owl"):
     """
     Get camera configuration.
@@ -757,6 +866,24 @@ async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TI
     )
 
 
+async def http_delete(blink, url, is_retry=False, json=True):
+    """
+    Perform an http delete request.
+
+    :param url: URL to perform delete request.
+    :param is_retry: Is this part of a re-auth attempt?
+    :param json: Return json response? TRUE/False
+    """
+    _LOGGER.debug("Making DELETE request to %s", url)
+    return await blink.auth.query(
+        url=url,
+        headers=blink.auth.header,
+        reqtype="delete",
+        is_retry=is_retry,
+        json_resp=json,
+    )
+
+
 async def request_camera_action(
     blink, network, camera_id, action, camera_type="", **kwargs
 ):
@@ -814,8 +941,11 @@ async def request_camera_action(
         # Dynamic payload with runtime value substitution
         data = dumps(action_config["data_template"](kwargs))
     elif "data" in action_config:
-        # Static payload
-        data = dumps(action_config["data"])
+        # Static payload (copied: callers may override per-request fields)
+        payload = dict(action_config["data"])
+        if action == "liveview" and "intent" in kwargs:
+            payload["intent"] = kwargs["intent"]
+        data = dumps(payload)
 
     # Execute request
     response = await http_post(blink, url, data=data)

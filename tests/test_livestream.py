@@ -203,6 +203,48 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
         mock_server.is_serving.return_value = False
         self.assertFalse(self.livestream.is_serving)
 
+    def test_is_joinable_property(self, mock_resp):
+        """Test is_joinable property."""
+        # Not connected to the target yet
+        self.assertTrue(self.livestream.is_joinable)
+
+        # Connected to the target
+        mock_reader = mock.Mock()
+        mock_reader.at_eof.return_value = False
+        mock_writer = mock.Mock()
+        mock_writer.is_closing.return_value = False
+        self.livestream.target_reader = mock_reader
+        self.livestream.target_writer = mock_writer
+        self.assertTrue(self.livestream.is_joinable)
+
+        # Target ended the connection
+        mock_reader.at_eof.return_value = True
+        self.assertFalse(self.livestream.is_joinable)
+
+        # Target connection closed, e.g. by stop()
+        mock_reader.at_eof.return_value = False
+        mock_writer.is_closing.return_value = True
+        self.assertFalse(self.livestream.is_joinable)
+
+    def test_is_joinable_after_stop(self, mock_resp):
+        """Test a stopped stream cannot be joined, even before it connected."""
+        self.livestream.stop()
+        self.assertFalse(self.livestream.is_joinable)
+
+    @mock.patch("blinkpy.api.request_command_done")
+    async def test_aclose_after_stop_marks_done(self, mock_done, mock_resp):
+        """Test aclose still marks the command done after stop."""
+        mock_done.return_value = mock.Mock()
+        self.livestream.stop()
+        await self.livestream.aclose()
+        mock_done.assert_called_once()
+
+    async def test_is_joinable_after_aclose(self, mock_resp):
+        """Test a closed stream cannot be joined, even before it connected."""
+        with mock.patch.object(self.livestream, "_mark_command_done"):
+            await self.livestream.aclose()
+        self.assertFalse(self.livestream.is_joinable)
+
     @mock.patch("asyncio.open_connection")
     @mock.patch("ssl.SSLContext")
     @mock.patch("blinkpy.api.request_command_status")
@@ -1032,3 +1074,30 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
             await self.livestream.poll()
         await self.livestream.aclose()
         self.assertEqual(mock_done.await_count, 2)
+
+    def test_joined_existing_defaults_false(self, mock_resp):
+        """Test fresh sessions are not joins."""
+        livestream = BlinkLiveStream(self.camera, {"server": "immis://x/"})
+        self.assertFalse(livestream.info.joined_existing)
+
+    def test_joined_existing_multiclient(self, mock_resp):
+        """Test multi-client sessions count as joins."""
+        response = dict(self.livestream_response, is_mclv=True, first_joiner=False)
+        livestream = BlinkLiveStream(self.camera, response)
+        self.assertTrue(livestream.info.joined_existing)
+
+    def test_joined_existing_first_joiner(self, mock_resp):
+        """Test the first client of a multi-client session is not a join."""
+        response = dict(self.livestream_response, is_mclv=True, first_joiner=True)
+        livestream = BlinkLiveStream(self.camera, response)
+        self.assertFalse(livestream.info.joined_existing)
+
+    def test_joined_existing_ignores_join_available(self, mock_resp):
+        """Test a new session that others can join is not a join."""
+        self.assertTrue(self.livestream.info.join_available)
+        self.assertFalse(self.livestream.info.joined_existing)
+
+    def test_join_fields_parsed(self, mock_resp):
+        """Test join availability fields are preserved."""
+        self.assertTrue(self.livestream.info.join_available)
+        self.assertEqual(self.livestream.info.join_state, "available")

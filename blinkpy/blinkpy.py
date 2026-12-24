@@ -37,6 +37,16 @@ from blinkpy.auth import Auth, BlinkTwoFARequiredError, TokenRefreshFailed, Logi
 
 _LOGGER = logging.getLogger(__name__)
 
+# Blink Mini Pan-Tilt 2K+ and the fields copied for it from the v4 homescreen.
+DUNLIN_TYPES = ("dunlin", "dunlin_camera")
+DUNLIN_V4_FIELDS = (
+    "status",
+    "fw_version",
+    "thumbnail",
+    "updated_at",
+    "ring_device_type",
+)
+
 
 class Blink:
     """Class to initialize communication."""
@@ -208,7 +218,69 @@ class Blink:
             return
         res = await api.request_homescreen(self)
         await self.validate_homescreen(res)
+        await self.merge_dunlin_homescreen()
         _LOGGER.debug("homescreen = %s", util.json_dumps(self.homescreen))
+
+    async def merge_dunlin_homescreen(self):
+        """Fill Mini Pan-Tilt 2K+ ("dunlin") entries from the v4 homescreen.
+
+        The v3 homescreen lists these cameras under "owls" as offline, with
+        no firmware and no thumbnail, although they work in the Blink app.
+        The v4 homescreen carries the real values. It is only requested when
+        such a camera exists, and only status, firmware and thumbnail fields
+        are copied, so names (used as keys) stay unchanged.
+        """
+        owls = (self.homescreen or {}).get("owls") or []
+        dunlins = [
+            owl
+            for owl in owls
+            if isinstance(owl, dict)
+            and str(owl.get("type", "")).lower() in DUNLIN_TYPES
+        ]
+        if not dunlins:
+            return
+        response = await api.request_homescreen_v4(self)
+        if response is None:
+            return
+        try:
+            v4_homescreen = await response.json()
+        except (ContentTypeError, ValueError):
+            _LOGGER.warning("Unexpected v4 homescreen response: %s", response.status)
+            return
+        if not isinstance(v4_homescreen, dict):
+            return
+
+        matches = {}
+        for item in v4_homescreen.get("owls") or []:
+            if not isinstance(item, dict):
+                continue
+            device = item.get("device") if isinstance(item.get("device"), dict) else {}
+            key = (
+                str(item.get("id", device.get("id"))),
+                str(item.get("network_id", device.get("network_id"))),
+            )
+            matches.setdefault(key, []).append((item, device))
+
+        for owl in dunlins:
+            found = matches.get((str(owl.get("id")), str(owl.get("network_id"))), [])
+            if len(found) != 1:
+                _LOGGER.debug("No unique v4 entry for %s", owl.get("name"))
+                continue
+            item, device = found[0]
+            status = item.get("camera_status")
+            status = status if isinstance(status, dict) else {}
+            for field in DUNLIN_V4_FIELDS:
+                for source in (device, item, status):
+                    value = source.get(field)
+                    if value not in (None, ""):
+                        owl[field] = value
+                        break
+            if not owl.get("thumbnail"):
+                for source in (device, item, status):
+                    stamp = source.get("thumbnail_timestamp")
+                    if stamp not in (None, ""):
+                        owl["thumbnail"] = stamp
+                        break
 
     async def validate_homescreen(self, response):
         """Validate and process homescreen response data."""

@@ -9,6 +9,7 @@ from blinkpy.auth import (
     BlinkTwoFARequiredError,
     TokenRefreshFailed,
     BlinkBadResponse,
+    NotFoundError,
     UnauthorizedError,
 )
 import blinkpy.helpers.constants as const
@@ -244,6 +245,12 @@ class TestAuth(IsolatedAsyncioTestCase):
         await self.auth.query("URL", "data", "headers", "get")
         await self.auth.query("URL", "data", "headers", "post")
 
+        mock_validate.side_effect = NotFoundError("404 Not Found")
+        with self.assertLogs("blinkpy.auth", level="WARNING") as log_ctx:
+            self.assertIsNone(await self.auth.query("URL", "data", "headers", "get"))
+        self.assertIn("404", log_ctx.output[0])
+        self.assertNotIn("Connection error", log_ctx.output[0])
+
         mock_validate.side_effect = ClientConnectionError
         self.assertIsNone(await self.auth.query("URL", "data", "headers", "get"))
 
@@ -253,6 +260,20 @@ class TestAuth(IsolatedAsyncioTestCase):
         mock_validate.side_effect = UnauthorizedError
         with self.assertRaises(UnauthorizedError):
             await self.auth.query("URL", "data", "headers", "post")
+
+    @mock.patch(
+        "blinkpy.auth.Auth.validate_response", mock.AsyncMock(return_value="ok")
+    )
+    async def test_query_delete(self):
+        """Test query sends a DELETE request for the delete request type."""
+        self.auth.session = mock.AsyncMock()
+
+        self.assertEqual(
+            await self.auth.query("URL", "data", "headers", "delete"), "ok"
+        )
+        self.auth.session.delete.assert_awaited_once_with(
+            url="URL", data="data", headers="headers", timeout=10
+        )
 
     @mock.patch("blinkpy.auth.Auth.validate_response")
     @mock.patch("blinkpy.auth.Auth.validate_login")
