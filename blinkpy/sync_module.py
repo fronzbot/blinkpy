@@ -371,9 +371,9 @@ class BlinkSyncModule:
                 if clip_key not in seen_clips and self.is_new_cloud_video(
                     entry, since=cutoff
                 ):
-                    self.motion[name] = True and self.arm
                     record = {"clip": clip_url, "time": timestamp}
                     self.last_records[name].append(record)
+                    self.motion[name] = True and self.arm
             except KeyError:
                 last_refresh = datetime.datetime.fromtimestamp(self.blink.last_refresh)
                 _LOGGER.debug(
@@ -803,7 +803,8 @@ class LocalStorageMediaItem:
             return None
         url = blink.urls.base_url + self.url()
         response = await api.http_post(blink, url)
-        await api.wait_for_command(blink, response)
+        if not await api.wait_for_command(blink, response):
+            return None
         return response
 
     async def delete_video(self, blink, max_retries=4) -> bool:
@@ -844,9 +845,9 @@ class LocalStorageMediaItem:
         Initiate upload of media item from the sync module to
         Blink cloud servers then download to local filesystem and delete from sync.
         """
-        if await self.prepare_download(blink):
-            if await self.download_video(blink, file_name):
-                if await self.delete_video(blink):
+        if await self.prepare_download(blink, max_retries=max_retries):
+            if await self.download_video(blink, file_name, max_retries=max_retries):
+                if await self.delete_video(blink, max_retries=max_retries):
                     return True
         return False
 
@@ -869,11 +870,13 @@ class LocalStorageMediaItem:
 
     def __eq__(self, other):
         """Check equality."""
-        return self.cmp_key() == other.cmp_key()
+        if not isinstance(other, LocalStorageMediaItem):
+            return NotImplemented
+        return self._id == other._id
 
     def __lt__(self, other):
         """Check less than."""
-        return self.cmp_key() < other.cmp_key()
+        return (self._created_at, self._id) < (other._created_at, other._id)
 
     def __hash__(self):
         """Return unique hash value."""
