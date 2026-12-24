@@ -103,6 +103,7 @@ class BlinkLiveStream:
         self.target_reader = None
         self.target_writer = None
         self._closed = False
+        self._stopped = False
         self._command_done = False
         self._tasks = []
 
@@ -215,7 +216,7 @@ class BlinkLiveStream:
         stopped, or the target ended the connection, it cannot be joined
         anymore and a new LiveView session is needed.
         """
-        if self._closed:
+        if self._closed or self._stopped:
             return False
         if self.target_writer is None:
             return True
@@ -526,6 +527,7 @@ class BlinkLiveStream:
 
     def stop(self):
         """Stop the stream."""
+        self._stopped = True
         # Close all connections
         _LOGGER.debug("Stopping server, closing remaining connections")
         if self.server and self.server.is_serving():

@@ -226,6 +226,19 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
         mock_writer.is_closing.return_value = True
         self.assertFalse(self.livestream.is_joinable)
 
+    def test_is_joinable_after_stop(self, mock_resp):
+        """Test a stopped stream cannot be joined, even before it connected."""
+        self.livestream.stop()
+        self.assertFalse(self.livestream.is_joinable)
+
+    @mock.patch("blinkpy.api.request_command_done")
+    async def test_aclose_after_stop_marks_done(self, mock_done, mock_resp):
+        """Test aclose still marks the command done after stop."""
+        mock_done.return_value = mock.Mock()
+        self.livestream.stop()
+        await self.livestream.aclose()
+        mock_done.assert_called_once()
+
     async def test_is_joinable_after_aclose(self, mock_resp):
         """Test a closed stream cannot be joined, even before it connected."""
         with mock.patch.object(self.livestream, "_mark_command_done"):
