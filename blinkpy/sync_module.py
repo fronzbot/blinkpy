@@ -48,6 +48,7 @@ class BlinkSyncModule:
         # A dictionary where keys are the camera names, and
         # values are lists of recent clips.
         self.last_records = {}
+        self._seen_cloud_clips = None
         self.camera_list = camera_list
         self.available = False
         # type_key_map is only for the mini's and the doorbells.
@@ -348,12 +349,23 @@ class BlinkSyncModule:
             _LOGGER.warning("Could not check for motion. Response: %s", resp)
             return False
 
+        cutoff = self.blink.last_refresh if self._seen_cloud_clips is None else interval
+        seen_clips = self._seen_cloud_clips or set()
+        seen_in_response = set()
         for entry in info:
             try:
                 name = entry["device_name"]
                 clip_url = entry["media"]
                 timestamp = entry["created_at"]
-                if self.is_new_cloud_video(entry):
+                clip_key = (
+                    entry["id"]
+                    if entry.get("id") is not None
+                    else (clip_url, timestamp)
+                )
+                seen_in_response.add(clip_key)
+                if clip_key not in seen_clips and self.is_new_cloud_video(
+                    entry, since=cutoff
+                ):
                     self.motion[name] = True and self.arm
                     record = {"clip": clip_url, "time": timestamp}
                     self.last_records[name].append(record)
@@ -364,6 +376,7 @@ class BlinkSyncModule:
                     entry,
                     last_refresh,
                 )
+        self._seen_cloud_clips = seen_in_response
 
         # Process local storage if active and if the manifest is ready.
         last_manifest_read = datetime.datetime.fromisoformat(
@@ -443,11 +456,12 @@ class BlinkSyncModule:
             return time_to_seconds(timestamp) > self.blink.last_refresh
         return time_to_seconds(timestamp) > time_to_seconds(reference)
 
-    def is_new_cloud_video(self, media_entry):
-        """Check if the clip of a cloud media entry ended since last refresh."""
+    def is_new_cloud_video(self, media_entry, since=None):
+        """Check if the clip of a cloud media entry ended since the cutoff."""
         length = media_entry.get("clip_length") or 0
         start = time_to_seconds(media_entry["created_at"])
-        return start + length > self.blink.last_refresh
+        cutoff = self.blink.last_refresh if since is None else since
+        return start + length > cutoff
 
     async def update_local_storage_manifest(self):
         """Update local storage manifest, which lists all stored clips."""
