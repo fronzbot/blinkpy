@@ -9,6 +9,7 @@ from blinkpy.auth import (
     BlinkTwoFARequiredError,
     TokenRefreshFailed,
     BlinkBadResponse,
+    NotFoundError,
     UnauthorizedError,
 )
 import blinkpy.helpers.constants as const
@@ -243,6 +244,12 @@ class TestAuth(IsolatedAsyncioTestCase):
         self.auth.session = MockSession_with_data()
         await self.auth.query("URL", "data", "headers", "get")
         await self.auth.query("URL", "data", "headers", "post")
+
+        mock_validate.side_effect = NotFoundError("404 Not Found")
+        with self.assertLogs("blinkpy.auth", level="WARNING") as log_ctx:
+            self.assertIsNone(await self.auth.query("URL", "data", "headers", "get"))
+        self.assertIn("404", log_ctx.output[0])
+        self.assertNotIn("Connection error", log_ctx.output[0])
 
         mock_validate.side_effect = ClientConnectionError
         self.assertIsNone(await self.auth.query("URL", "data", "headers", "get"))

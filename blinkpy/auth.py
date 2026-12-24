@@ -24,6 +24,10 @@ from blinkpy.helpers.constants import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class NotFoundError(ClientConnectionError):
+    """Exception raised when Blink returns HTTP 404."""
+
+
 class Auth:
     """Class to handle login communication."""
 
@@ -218,7 +222,7 @@ class Auth:
             if response.status in [101, 401]:
                 raise UnauthorizedError
             if response.status == 404:
-                raise ClientConnectionError
+                raise NotFoundError(f"{response.status} {response.reason}")
             json_data = await response.json()
         except (AttributeError, ValueError) as error:
             raise BlinkBadResponse from error
@@ -282,6 +286,12 @@ class Auth:
                     url=url, data=data, headers=headers, timeout=timeout
                 )
             return await self.validate_response(response, json_resp)
+        except NotFoundError as er:
+            _LOGGER.warning(
+                "Endpoint %s returned 404 (%s)",
+                url,
+                er,
+            )
         except (ClientConnectionError, TimeoutError) as er:
             _LOGGER.error(
                 "Connection error. Endpoint %s possibly down or throttled. Error: %s",
