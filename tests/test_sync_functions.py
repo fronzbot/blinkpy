@@ -201,6 +201,54 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.assertEqual(sync_module.motion, {"foo": False})
 
     @pytest.mark.asyncio
+    async def test_check_new_videos_late_cloud_clip_keeps_newest(self, mock_resp):
+        """Test a late older clip counts as motion but keeps the newest record."""
+        sync_module = self.blink.sync["test"]
+        sync_module.cameras = {"foo": None}
+        sync_module.motion_interval = 1
+        sync_module.blink.last_refresh = 1000
+
+        # Refresh 1: no clips yet.
+        mock_resp.return_value = {"media": []}
+        self.assertTrue(await sync_module.check_new_videos())
+
+        # Refresh 2: newer clip created at 990s.
+        newer_clip = {
+            "id": 2,
+            "device_name": "foo",
+            "media": "/foo/newer.mp4",
+            "created_at": "1970-01-01T00:16:30+00:00",
+            "clip_length": 20,
+        }
+        mock_resp.return_value = {"media": [newer_clip]}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": True})
+
+        # Refresh 3: an older clip created at 960s was uploaded late.
+        older_clip = {
+            "id": 1,
+            "device_name": "foo",
+            "media": "/foo/older.mp4",
+            "created_at": "1970-01-01T00:16:00+00:00",
+            "clip_length": 20,
+        }
+        sync_module.blink.last_refresh = 1010
+        mock_resp.return_value = {"media": [newer_clip, older_clip]}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": True})
+        newest = max(
+            sync_module.last_records["foo"],
+            key=lambda record: record["time"],
+        )
+        self.assertEqual(
+            newest, {"clip": "/foo/newer.mp4", "time": "1970-01-01T00:16:30+00:00"}
+        )
+        self.assertIn(
+            {"clip": "/foo/older.mp4", "time": "1970-01-01T00:16:00+00:00"},
+            sync_module.last_records["foo"],
+        )
+
+    @pytest.mark.asyncio
     async def test_check_new_videos_startup_does_not_fire_old_clip(self, mock_resp):
         """Test pre-startup clips in lookback window seed without firing motion."""
         sync_module = self.blink.sync["test"]
