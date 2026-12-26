@@ -71,6 +71,7 @@ class Auth:
         self._agent = agent
         self._app_build = app_build
         self.accept_language = accept_language
+        self._owns_session = session is None
         self.session = session if session else ClientSession()
         self._refresh_lock = asyncio.Lock()
 
@@ -83,6 +84,11 @@ class Auth:
             uuid.UUID(self.hardware_id)
         except (TypeError, ValueError):
             self.hardware_id = str(uuid.uuid4()).upper()
+
+    async def close(self):
+        """Close the HTTP session if owned by this Auth instance."""
+        if self._owns_session and self.session and not self.session.closed:
+            await self.session.close()
 
     @property
     def login_attributes(self):

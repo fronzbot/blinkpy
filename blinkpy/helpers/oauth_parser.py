@@ -12,6 +12,7 @@ class OAuthArgsParser(HTMLParser):
         super().__init__()
         self.csrf_token = None
         self._in_oauth_script = False
+        self._chunks = []
 
     def handle_starttag(self, tag, attrs):
         """Handle opening tags."""
@@ -22,18 +23,20 @@ class OAuthArgsParser(HTMLParser):
                 and attrs_dict.get("type") == "application/json"
             ):
                 self._in_oauth_script = True
+                self._chunks = []
 
     def handle_data(self, data):
         """Handle tag content."""
         if self._in_oauth_script:
+            self._chunks.append(data)
+
+    def handle_endtag(self, tag):
+        """Handle closing tags."""
+        if tag == "script" and self._in_oauth_script:
             try:
-                oauth_data = json.loads(data)
+                oauth_data = json.loads("".join(self._chunks))
                 self.csrf_token = oauth_data.get("csrf-token")
             except (json.JSONDecodeError, AttributeError):
                 pass
             self._in_oauth_script = False
-
-    def handle_endtag(self, tag):
-        """Handle closing tags."""
-        if tag == "script":
-            self._in_oauth_script = False
+            self._chunks = []
