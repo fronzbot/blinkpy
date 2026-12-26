@@ -155,6 +155,59 @@ class TestAuth(IsolatedAsyncioTestCase):
         mock_oauth.return_value = True
         await self.auth.startup()
 
+    @mock.patch("blinkpy.auth.Auth._oauth_login_flow")
+    @mock.patch("blinkpy.api.oauth_refresh_token")
+    async def test_auth_startup_no_password_login(self, mock_refresh, mock_oauth):
+        """Test startup raises instead of logging in when password login is off."""
+        auth = Auth(
+            {"refresh_token": "stale", "hardware_id": "not-a-uuid"},
+            no_prompt=True,
+            password_login=False,
+        )
+        mock_refresh.return_value = None
+        with self.assertRaises(TokenRefreshFailed):
+            await auth.startup()
+        mock_refresh.side_effect = ClientConnectionError
+        with self.assertRaises(TokenRefreshFailed):
+            await auth.startup()
+        mock_oauth.assert_not_called()
+
+    @mock.patch("blinkpy.auth.Auth._oauth_login_flow")
+    @mock.patch("blinkpy.api.oauth_refresh_token")
+    async def test_auth_startup_no_password_login_refresh_ok(
+        self, mock_refresh, mock_oauth
+    ):
+        """Test startup still refreshes tokens when password login is off."""
+        auth = Auth(
+            {
+                "refresh_token": "good",
+                "host": "host",
+                "region_id": "region",
+                "account_id": 1234,
+            },
+            no_prompt=True,
+            password_login=False,
+        )
+        mock_refresh.return_value = {
+            "access_token": "new-token",
+            "refresh_token": "new-refresh",
+            "expires_in": 3600,
+        }
+        await auth.startup()
+        self.assertEqual(auth.token, "new-token")
+        self.assertEqual(auth.refresh_token, "new-refresh")
+        mock_oauth.assert_not_called()
+
+    @mock.patch("blinkpy.auth.Auth._oauth_login_flow")
+    @mock.patch("blinkpy.api.oauth_refresh_token")
+    async def test_auth_startup_password_login_default(self, mock_refresh, mock_oauth):
+        """Test startup still falls back to the login flow by default."""
+        auth = Auth({"refresh_token": "stale"}, no_prompt=True)
+        mock_refresh.return_value = None
+        mock_oauth.return_value = True
+        await auth.startup()
+        mock_oauth.assert_called_once()
+
     @mock.patch("blinkpy.auth.Auth.query")
     async def test_refresh_tokens(self, mock_resp):
         """Test refresh token method."""
