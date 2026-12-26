@@ -1,5 +1,6 @@
 """Test login handler."""
 
+import asyncio
 import time
 from unittest import mock
 from unittest import IsolatedAsyncioTestCase
@@ -205,6 +206,43 @@ class TestAuth(IsolatedAsyncioTestCase):
         with self.assertRaises(TokenRefreshFailed):
             await self.auth.refresh_tokens()
         self.assertTrue(self.auth.is_errored)
+
+    async def test_need_refresh_without_refresh_token(self):
+        """Test need_refresh returns False when refresh_token is None."""
+        self.auth.refresh_token = None
+        self.auth.expiration_date = 0
+        self.assertFalse(self.auth.need_refresh())
+
+    @mock.patch("blinkpy.auth.Auth.refresh_tokens")
+    async def test_query_concurrent_refresh_uses_lock(self, mock_refresh):
+        """Test concurrent queries only trigger one token refresh."""
+        self.auth.session = MockSession()
+        self.auth.refresh_token = "rt"
+        self.auth.expiration_date = 0
+
+        async def do_refresh(refresh=True):
+            await asyncio.sleep(0.02)
+            self.auth.token = "fresh_tok"
+            self.auth.expiration_date = time.time() + 3600
+            return True
+
+        mock_refresh.side_effect = do_refresh
+        with mock.patch.object(
+            self.auth,
+            "validate_response",
+            new_callable=mock.AsyncMock,
+            return_value="ok",
+        ):
+            res = await asyncio.gather(
+                self.auth.query(
+                    url="http://example.com", headers={"Authorization": "Bearer old"}
+                ),
+                self.auth.query(
+                    url="http://example.com", headers={"Authorization": "Bearer old"}
+                ),
+            )
+        self.assertEqual(res, ["ok", "ok"])
+        self.assertEqual(mock_refresh.await_count, 1)
 
     @mock.patch("blinkpy.auth.api.request_logout")
     async def test_logout(self, mock_req):
