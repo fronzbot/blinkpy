@@ -56,7 +56,6 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         mock_resp.side_effect = [
             {"temp": 71},
             mresp.MockResponse({"test": 200}, 200, raw_data="test"),
-            mresp.MockResponse({"foobar": 200}, 200, raw_data="foobar"),
         ]
         self.assertIsNone(self.camera.image_from_cache)
 
@@ -79,6 +78,14 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
             self.camera.clip, "https://rest-test.immedia-semi.com/test.mp4"
         )
         self.assertEqual(self.camera.image_from_cache, "test")
+        self.assertIsNone(self.camera.video_from_cache)
+
+        # When cache_video=True, video clip is downloaded and cached
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"foobar": 200}, 200, raw_data="foobar"),
+        ]
+        await self.camera.update(CONFIG, expire_clips=False, cache_video=True)
         self.assertEqual(self.camera.video_from_cache, "foobar")
 
         # Check that thumbnail without slash processed properly
@@ -406,3 +413,35 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         ]
         await self.camera.update(config, expire_clips=False, force=True)
         self.assertEqual(self.camera.battery_level, None)
+
+    async def test_update_does_not_download_video_by_default(self, mock_resp):
+        """Test camera.update skips video download unless cache_video=True."""
+        self.camera.motion_detected = True
+        self.camera.sync.last_records = {
+            "new": [{"clip": "/test.mp4", "time": "1970-01-01T00:00:00"}]
+        }
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+        ]
+        await self.camera.update(CONFIG, force_cache=True, expire_clips=False)
+        self.assertEqual(
+            self.camera.clip, "https://rest-test.immedia-semi.com/test.mp4"
+        )
+        self.assertEqual(self.camera.image_from_cache, "thumb_bytes")
+        self.assertIsNone(self.camera.video_from_cache)
+        requested_urls = [call.kwargs.get("url") for call in mock_resp.call_args_list]
+        self.assertFalse(
+            any(url and url.endswith("/test.mp4") for url in requested_urls)
+        )
+
+        # Opting in via blink.cache_video=True restores automatic video caching
+        self.blink.cache_video = True
+        mock_resp.reset_mock()
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+            mresp.MockResponse({"foobar": 200}, 200, raw_data="video_bytes"),
+        ]
+        await self.camera.update(CONFIG, force_cache=True, expire_clips=False)
+        self.assertEqual(self.camera.video_from_cache, "video_bytes")

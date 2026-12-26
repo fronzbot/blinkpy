@@ -58,6 +58,7 @@ class Blink:
         no_owls=False,
         session=None,
         accept_language=None,
+        cache_video=False,
     ):
         """
         Initialize Blink system.
@@ -73,6 +74,9 @@ class Blink:
                         if you don't have these in your network.
         :param accept_language: Optional Accept-Language header value for API \
                                 requests (e.g., "de-DE,de;q=0.9").
+        :param cache_video: Automatically download and cache the latest video clip \
+                            during camera updates. Defaults to False so motion clips \
+                            are not marked as watched on Blink servers.
         """
         self.auth = Auth(session=session, accept_language=accept_language)
         self.network_ids = []
@@ -88,6 +92,7 @@ class Blink:
         self.available = False
         self.homescreen = {}
         self.no_owls = no_owls
+        self.cache_video = cache_video
 
     @property
     def client_id(self):

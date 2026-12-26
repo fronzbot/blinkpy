@@ -288,13 +288,18 @@ class BlinkCamera:
         )
         return await self.async_arm(enable)
 
-    async def update(self, config, force_cache=False, expire_clips=True, **kwargs):
+    async def update(
+        self, config, force_cache=False, expire_clips=True, cache_video=None, **kwargs
+    ):
         """Update camera info."""
         if bool(config):
             self.extract_config_info(config)
             await self.get_sensor_info()
             await self.update_images(
-                config, force_cache=force_cache, expire_clips=expire_clips
+                config,
+                force_cache=force_cache,
+                expire_clips=expire_clips,
+                cache_video=cache_video,
             )
 
     def extract_config_info(self, config):
@@ -336,8 +341,12 @@ class BlinkCamera:
                 self.camera_id,
             )
 
-    async def update_images(self, config, force_cache=False, expire_clips=True):
+    async def update_images(
+        self, config, force_cache=False, expire_clips=True, cache_video=None
+    ):
         """Update images for camera."""
+        if cache_video is None:
+            cache_video = getattr(self.sync.blink, "cache_video", False)
         new_thumbnail = None
         thumb_addr = None
         thumb_string = None
@@ -427,7 +436,11 @@ class BlinkCamera:
             if response and response.status == 200:
                 self._cached_image = await response.read()
 
-        if clip_addr is not None and (update_cached_video or force_cache):
+        if (
+            cache_video
+            and clip_addr is not None
+            and (update_cached_video or force_cache)
+        ):
             response = await self.get_media(media_type="video")
             if response and response.status == 200:
                 self._cached_video = await response.read()
