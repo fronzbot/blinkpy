@@ -146,7 +146,8 @@ class Blink:
         """
         if force or force_cache or self.check_if_ok_to_update():
             if not self.available:
-                await self.setup_post_verify()
+                if not await self.setup_post_verify():
+                    return False
 
             await self.get_homescreen()
 
@@ -439,6 +440,8 @@ class Blink:
     async def get_status(self):
         """Get the blink system notification status."""
         response = await api.request_notification_flags(self)
+        if not response:
+            return {}
         return response.get("notifications", response)
 
     async def set_status(self, data_dict={}):
@@ -559,6 +562,10 @@ class Blink:
                 break
             if not pagination_key:
                 break
+        if camera != "all":
+            cameras = camera if isinstance(camera, list) else [camera]
+            if "all" not in cameras:
+                videos = [v for v in videos if v.get("device_name") in cameras]
         return videos
 
     async def do_http_get(self, address):
