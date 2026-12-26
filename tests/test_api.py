@@ -436,3 +436,23 @@ class TestAPI(IsolatedAsyncioTestCase):
                     self.blink, "net", "cam", camera_type="mini"
                 )
         self.assertEqual(captured["data"]["intent"], "liveview")
+
+    async def test_http_get_passes_timeout(self, mock_resp):
+        """Test http_get forwards the caller's timeout to the query."""
+        await api.http_get(self.blink, "URL", timeout=api.TIMEOUT + 80)
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], api.TIMEOUT + 80)
+
+    async def test_http_get_default_timeout(self, mock_resp):
+        """Test http_get keeps the default timeout when none is given."""
+        await api.http_get(self.blink, "URL")
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], api.TIMEOUT)
+
+    async def test_http_post_passes_timeout(self, mock_resp):
+        """Test http_post forwards the caller's timeout to the query."""
+        await api.http_post(self.blink, "URL", timeout=api.TIMEOUT + 80)
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], api.TIMEOUT + 80)
+
+    async def test_http_post_default_timeout(self, mock_resp):
+        """Test http_post keeps the default timeout when none is given."""
+        await api.http_post(self.blink, "URL")
+        self.assertEqual(mock_resp.call_args.kwargs["timeout"], api.TIMEOUT)
