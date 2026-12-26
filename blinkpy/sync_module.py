@@ -337,9 +337,13 @@ class BlinkSyncModule:
             # Initialize the list if doesn't exist yet.
             if camera not in self.last_records:
                 self.last_records[camera] = []
-            # Hang on to the last record if there is one.
+            # Hang on to the newest record if there is one. The list keeps
+            # the response order, so the last entry is not always the newest.
             if len(self.last_records[camera]) > 0:
-                last_record[camera] = self.last_records[camera][-1]
+                last_record[camera] = max(
+                    self.last_records[camera],
+                    key=lambda record: time_to_seconds(record["time"]),
+                )
             # Reset in preparation for processing new entries.
             self.last_records[camera] = []
             self.motion[camera] = False
