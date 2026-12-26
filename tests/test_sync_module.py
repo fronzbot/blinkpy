@@ -666,6 +666,9 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         mock_resp.return_value = mresp.MockResponse({"status": 400}, 400)
         self.assertFalse(await item.delete_video(blink, 1))
 
+        mock_resp.return_value = None
+        self.assertFalse(await item.delete_video(blink, 1))
+
     async def test_download_video(self, mock_resp):
         """Test item download."""
         blink: Blink = Blink(motion_interval=0, session=mock.AsyncMock())
@@ -690,6 +693,9 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
             self.assertTrue(await item.download_video(blink, "filename.mp4"))
 
             mock_resp.return_value = mresp.MockResponse({"status": 400}, 400)
+            self.assertFalse(await item.download_video(blink, "filename.mp4", 1))
+
+            mock_resp.return_value = None
             self.assertFalse(await item.download_video(blink, "filename.mp4", 1))
 
     @mock.patch("blinkpy.sync_module.LocalStorageMediaItem.download_video")

@@ -811,7 +811,7 @@ class LocalStorageMediaItem:
             delete = await api.http_post(
                 blink, delete_url, json=False
             )  # Delete the video
-            if delete.status == 200:
+            if delete and delete.status == 200:
                 return True
             seconds = backoff_seconds(retry=retry, default_time=3)
             _LOGGER.debug("[retry=%d] Retrying in %d seconds", retry + 1, seconds)
@@ -823,7 +823,7 @@ class LocalStorageMediaItem:
         for retry in range(max_retries):
             url = blink.urls.base_url + self.url()
             video = await api.http_get(blink, url, json=False)
-            if video.status == 200:
+            if video and video.status == 200:
                 async with aiofiles.open(file_name, "wb") as vidfile:
                     await vidfile.write(await video.read())  # download the video
                     return True

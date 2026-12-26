@@ -281,6 +281,17 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         )
 
     @mock.patch("blinkpy.camera.open", create=True)
+    async def test_image_to_file_none_response(self, mock_open, mock_resp):
+        """Test camera image to file with None response."""
+        with self.assertLogs(level="ERROR") as dl_log:
+            await self.camera.image_to_file("my_path")
+        self.assertIn(
+            f"ERROR:blinkpy.camera:No saved image exists for {self.camera.name}.",
+            dl_log.output,
+        )
+        mock_open.assert_not_called()
+
+    @mock.patch("blinkpy.camera.open", create=True)
     async def test_video_to_file_none_response(self, mock_open, mock_resp):
         """Test camera video to file."""
         mock_resp.return_value = mresp.MockResponse({}, 200, raw_data="raw data")
