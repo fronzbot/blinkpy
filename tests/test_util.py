@@ -128,7 +128,29 @@ class TestUtil(IsolatedAsyncioTestCase):
         correct_time = "1970-01-01T00:00:05+00:00"
         wrong_time = "1/1/1970 00:00:03"
         self.assertEqual(time_to_seconds(correct_time), 5)
+        self.assertEqual(time_to_seconds("1970-01-01T01:00:05+01:00"), 5)
         self.assertFalse(time_to_seconds(wrong_time))
+        self.assertFalse(time_to_seconds(None))
+
+    async def test_throttle_updates_last_call_to_scheduled_time(self):
+        """Test throttled call sets last_call to now + wait_time."""
+        throttle = Throttle(seconds=5)
+
+        @throttle
+        async def noop():
+            return True
+
+        with (
+            mock.patch("blinkpy.helpers.util.time.time", return_value=100),
+            mock.patch(
+                "blinkpy.helpers.util.sleep", new_callable=mock.AsyncMock
+            ) as msleep,
+        ):
+            await noop()
+            self.assertEqual(throttle.last_call, 100)
+            await noop()
+            msleep.assert_awaited_once_with(5)
+            self.assertEqual(throttle.last_call, 105)
 
     async def test_json_save(self):
         """Check that the file is saved."""
