@@ -91,6 +91,27 @@ class TestAuth(IsolatedAsyncioTestCase):
         auth.validate_login()
         self.assertDictEqual(auth.login_attributes, login_data)
 
+    async def test_login_attributes_without_password(self):
+        """Test login_attributes leaves the password out when asked to."""
+        auth = Auth(
+            {"username": USERNAME, "password": PASSWORD, "refresh_token": "refresh"},
+            no_prompt=True,
+            save_password=False,
+        )
+        auth.validate_login()
+        attributes = auth.login_attributes
+        self.assertNotIn("password", attributes)
+        self.assertEqual(attributes["username"], USERNAME)
+        self.assertEqual(attributes["refresh_token"], "refresh")
+        self.assertEqual(attributes["hardware_id"], auth.hardware_id)
+        # The password is still held for the login flow itself.
+        self.assertEqual(auth.data["password"], PASSWORD)
+
+    async def test_login_attributes_with_password_default(self):
+        """Test login_attributes keeps the password by default."""
+        auth = Auth({"username": USERNAME, "password": PASSWORD}, no_prompt=True)
+        self.assertEqual(auth.login_attributes["password"], PASSWORD)
+
     async def test_bad_response_code(self):
         """Check bad response code from server."""
         self.auth.is_errored = False

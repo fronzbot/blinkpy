@@ -675,6 +675,14 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
         await self.blink.save("blah")
         self.assertEqual(mock_util.call_count, 1)
 
+    @mock.patch("blinkpy.blinkpy.util.json_save")
+    async def test_save_without_password(self, mock_util):
+        """Test save leaves the password out when save_password is off."""
+        self.blink.auth.data["password"] = "deadbeef"
+        self.blink.auth.save_password = False
+        await self.blink.save("blah")
+        self.assertNotIn("password", mock_util.call_args.args[0])
+
 
 class MockSync:
     """Mock sync module class."""
