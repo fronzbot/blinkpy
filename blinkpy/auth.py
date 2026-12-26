@@ -41,6 +41,7 @@ class Auth:
         app_build=APP_BUILD,
         callback=None,
         accept_language=None,
+        password_login=True,
     ):
         """
         Initialize auth handler.
@@ -51,6 +52,11 @@ class Auth:
                              - password
         :param no_prompt: Should any user input prompts
                           be suppressed? True/FALSE
+        :param password_login: Should startup fall back to a full
+                               username/password login when the token
+                               refresh fails? TRUE/False. Set to False
+                               for token-only setups; startup then
+                               raises TokenRefreshFailed instead.
         """
         if login_data is None:
             login_data = {}
@@ -71,6 +77,7 @@ class Auth:
         self._agent = agent
         self._app_build = app_build
         self.accept_language = accept_language
+        self.password_login = password_login
         self.session = session if session else ClientSession()
         self._refresh_lock = asyncio.Lock()
 
@@ -210,6 +217,11 @@ class Auth:
                     return
             except Exception as error:
                 _LOGGER.debug("OAuth v2 refresh failed: %s", error)
+
+        if not self.password_login:
+            raise TokenRefreshFailed(
+                "Token refresh failed and password login is disabled"
+            )
 
         _LOGGER.debug("Attempting OAuth v2 login flow")
         success = await self._oauth_login_flow()
