@@ -1,5 +1,9 @@
 """Test various api functions."""
 
+import json
+import os
+import tempfile
+import unittest
 from unittest import mock, IsolatedAsyncioTestCase
 import time
 from datetime import datetime, timezone
@@ -165,6 +169,27 @@ class TestUtil(IsolatedAsyncioTestCase):
         ) as mock_open:
             await json_save('{"test":1,"test2":2}', "face.file")
             mock_open.assert_called_once()
+
+    @unittest.skipIf(os.name == "nt", "POSIX file permissions")
+    async def test_json_save_is_private(self):
+        """Check that saved credentials are readable by the owner only."""
+        old_umask = os.umask(0o022)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                new_file = os.path.join(folder, "creds.json")
+                await json_save({"password": "deadbeef"}, new_file)
+                self.assertEqual(os.stat(new_file).st_mode & 0o777, 0o600)
+
+                old_file = os.path.join(folder, "old.json")
+                with open(old_file, "w", encoding="utf-8") as handle:
+                    handle.write("{}")
+                os.chmod(old_file, 0o644)
+                await json_save({"password": "deadbeef"}, old_file)
+                self.assertEqual(os.stat(old_file).st_mode & 0o777, 0o600)
+                with open(old_file, encoding="utf-8") as handle:
+                    self.assertEqual(json.load(handle), {"password": "deadbeef"})
+        finally:
+            os.umask(old_umask)
 
     async def test_json_load_data(self):
         """Check that bad file is handled."""
