@@ -1,6 +1,7 @@
 """Useful functions for blinkpy."""
 
 import json
+import os
 import random
 import logging
 import time
@@ -32,9 +33,23 @@ async def json_load(file_name):
     return None
 
 
+def _private_opener(path, flags):
+    """Open a file that only its owner can read or write."""
+    file_descriptor = os.open(path, flags, 0o600)
+    if hasattr(os, "fchmod"):
+        # Also tighten a file that already existed with wider permissions.
+        os.fchmod(file_descriptor, 0o600)
+    return file_descriptor
+
+
 async def json_save(data, file_name):
-    """Save data to file location."""
-    async with aiofiles.open(file_name, "w") as json_file:
+    """
+    Save data to file location.
+
+    The file holds login credentials and tokens, so it is created
+    readable and writable by its owner only.
+    """
+    async with aiofiles.open(file_name, "w", opener=_private_opener) as json_file:
         await json_file.write(json.dumps(data, indent=4))
 
 
