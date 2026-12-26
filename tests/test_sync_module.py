@@ -744,3 +744,35 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
             self.assertTrue(await sync.update_cameras())
         self.assertEqual(type(sync.cameras["mini_cam"]).__name__, "BlinkCameraMini")
         self.assertEqual(type(sync.cameras["std_cam"]).__name__, "BlinkCamera")
+
+    def test_local_storage_media_item_eq_hash_same_timestamp(self, mock_resp):
+        """Test items with different IDs and identical timestamps are not equal."""
+        ts = "2026-12-24T10:00:00+00:00"
+        item_a = LocalStorageMediaItem("100", "Cam1", ts, 10, "m1", "url")
+        item_b = LocalStorageMediaItem("101", "Cam2", ts, 10, "m1", "url")
+        self.assertNotEqual(item_a, item_b)
+        self.assertNotEqual(hash(item_a), hash(item_b))
+        self.assertTrue(item_a < item_b)
+
+    async def test_check_new_videos_unknown_camera_does_not_set_motion(self, mock_resp):
+        """Test check_new_videos does not set motion for an unknown camera."""
+        self.blink.last_refresh = 1000
+        sync = self.blink.sync["test"]
+        sync.network_info = {"network": {"armed": True}}
+        sync._seen_cloud_clips = set()
+        with mock.patch(
+            "blinkpy.api.request_clips",
+            new_callable=mock.AsyncMock,
+            return_value={
+                "media": [
+                    {
+                        "id": 99,
+                        "device_name": "OtherSyncCam",
+                        "media": "/clip.mp4",
+                        "created_at": "2026-12-24T10:00:00+00:00",
+                    }
+                ]
+            },
+        ):
+            await sync.check_new_videos()
+        self.assertNotIn("OtherSyncCam", sync.motion)
