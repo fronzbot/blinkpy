@@ -66,3 +66,6 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         owl = self.blink.sync["test"]
         self.blink.homescreen = {"owls": []}
         self.assertTrue(owl.arm)
+        owl.available = True
+        self.assertTrue(owl.online)
+        self.assertTrue(owl.available)

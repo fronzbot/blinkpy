@@ -92,6 +92,8 @@ class BlinkSyncModule:
     @property
     def online(self):
         """Return boolean system online status."""
+        if isinstance(self.status, bool):
+            return self.status
         try:
             return ONLINE[self.status]
         except KeyError:
@@ -225,9 +227,8 @@ class BlinkSyncModule:
                 name = camera_config["name"]
                 self.motion[name] = False
                 unique_info = self.get_unique_info(name)
-                if blink_camera_type in type_map:
-                    camera_type = type_map[blink_camera_type]
-                self.cameras[name] = camera_type(self)
+                camera_cls = type_map.get(blink_camera_type, camera_type)
+                self.cameras[name] = camera_cls(self)
                 camera_info = await self.get_camera_info(
                     camera_config["id"], unique_info=unique_info
                 )
