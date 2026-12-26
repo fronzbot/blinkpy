@@ -431,3 +431,25 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
                 [call.args[0] for call in mock_dl.call_args_list],
                 ["/exact.mp4", "/newer.mp4"],
             )
+
+    async def test_accept_language_header(self):
+        """Test Accept-Language option on Blink and get_videos_metadata."""
+        blink_de = blinkpy.Blink(
+            session=mock.AsyncMock(), accept_language="de-DE,de;q=0.9"
+        )
+        blink_de.auth.token = "tok"
+        self.assertEqual(blink_de.auth.header["Accept-Language"], "de-DE,de;q=0.9")
+
+        self.blink.auth.token = "tok"
+        self.assertNotIn("Accept-Language", self.blink.auth.header)
+        with mock.patch.object(
+            self.blink.auth, "query", new_callable=mock.AsyncMock
+        ) as mock_query:
+            mock_query.return_value = {"media": []}
+            await self.blink.get_videos_metadata(
+                since="2026-12-01T00:00:00+00:00",
+                accept_language="hr-HR,hr;q=0.9",
+            )
+            sent_headers = mock_query.call_args.kwargs["headers"]
+            self.assertEqual(sent_headers["Accept-Language"], "hr-HR,hr;q=0.9")
+            self.assertNotIn("Accept-Language", self.blink.auth.header)
