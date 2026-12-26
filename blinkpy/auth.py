@@ -41,6 +41,7 @@ class Auth:
         app_build=APP_BUILD,
         callback=None,
         accept_language=None,
+        save_password=True,
     ):
         """
         Initialize auth handler.
@@ -51,6 +52,9 @@ class Auth:
                              - password
         :param no_prompt: Should any user input prompts
                           be suppressed? True/FALSE
+        :param save_password: Should login_attributes (and so
+                              Blink.save) include the password?
+                              TRUE/False
         """
         if login_data is None:
             login_data = {}
@@ -71,6 +75,7 @@ class Auth:
         self._agent = agent
         self._app_build = app_build
         self.accept_language = accept_language
+        self.save_password = save_password
         self.session = session if session else ClientSession()
         self._refresh_lock = asyncio.Lock()
 
@@ -97,6 +102,8 @@ class Auth:
         self.data["account_id"] = self.account_id
         self.data["user_id"] = self.user_id
         self.data["hardware_id"] = self.hardware_id
+        if not self.save_password:
+            return {key: value for key, value in self.data.items() if key != "password"}
         return self.data
 
     @property
