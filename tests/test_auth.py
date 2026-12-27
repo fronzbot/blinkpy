@@ -4,7 +4,7 @@ import asyncio
 import time
 from unittest import mock
 from unittest import IsolatedAsyncioTestCase
-from aiohttp import ClientConnectionError, ContentTypeError
+from aiohttp import ClientConnectionError, ClientSession, ContentTypeError
 from blinkpy.auth import (
     Auth,
     BlinkTwoFARequiredError,
@@ -27,8 +27,14 @@ class TestAuth(IsolatedAsyncioTestCase):
         """Set up Login Handler."""
         self.auth = Auth()
 
-    def tearDown(self):
+    async def asyncTearDown(self):
         """Clean up after test."""
+        if (
+            self.auth is not None
+            and isinstance(self.auth.session, ClientSession)
+            and not self.auth.session.closed
+        ):
+            await self.auth.session.close()
         self.auth = None
 
     @mock.patch("blinkpy.helpers.util.gen_uid")
@@ -243,6 +249,57 @@ class TestAuth(IsolatedAsyncioTestCase):
             )
         self.assertEqual(res, ["ok", "ok"])
         self.assertEqual(mock_refresh.await_count, 1)
+
+    @mock.patch("blinkpy.auth.Auth.login")
+    @mock.patch("blinkpy.auth.api.oauth_refresh_token")
+    async def test_refresh_tokens_oauth2(self, mock_oauth_refresh, mock_login):
+        """Test refresh_tokens(refresh=True) uses OAuth v2 refresh endpoint."""
+        self.auth._oauth_v2 = True
+        self.auth.refresh_token = "old_refresh"
+        self.auth.host = "prod.immedia-semi.com"
+        self.auth.region_id = "prod"
+        self.auth.account_id = 12345
+        mock_oauth_refresh.return_value = {
+            "access_token": "new_access",
+            "refresh_token": "new_refresh",
+            "expires_in": 3600,
+        }
+        self.assertTrue(await self.auth.refresh_tokens(refresh=True))
+        mock_oauth_refresh.assert_awaited_once_with(
+            self.auth, "old_refresh", self.auth.hardware_id
+        )
+        mock_login.assert_not_called()
+        self.assertEqual(self.auth.token, "new_access")
+        self.assertEqual(self.auth.refresh_token, "new_refresh")
+        self.assertFalse(self.auth.is_errored)
+
+        mock_oauth_refresh.return_value = None
+        with self.assertRaises(TokenRefreshFailed):
+            await self.auth.refresh_tokens(refresh=True)
+        self.assertTrue(self.auth.is_errored)
+
+    @mock.patch(
+        "blinkpy.auth.Auth.validate_response", mock.AsyncMock(return_value="ok")
+    )
+    @mock.patch("blinkpy.auth.api.oauth_refresh_token")
+    async def test_query_refresh_with_none_headers(self, mock_oauth_refresh):
+        """Test query does not raise TypeError when headers is None on refresh."""
+        await self.auth.session.close()
+        self.auth.session = MockSession()
+        self.auth._oauth_v2 = True
+        self.auth.refresh_token = "old_refresh"
+        self.auth.expiration_date = 0
+        self.auth.host = "prod.immedia-semi.com"
+        self.auth.region_id = "prod"
+        self.auth.account_id = 12345
+        mock_oauth_refresh.return_value = {
+            "access_token": "new_access",
+            "refresh_token": "new_refresh",
+            "expires_in": 3600,
+        }
+        result = await self.auth.query(url="http://example.com", headers=None)
+        self.assertEqual(result, "ok")
+        self.assertEqual(self.auth.token, "new_access")
 
     @mock.patch("blinkpy.auth.api.request_logout")
     async def test_logout(self, mock_req):
