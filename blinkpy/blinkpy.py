@@ -13,6 +13,7 @@ blinkpy is in no way affiliated with Blink, nor Immedia Inc.
 """
 
 import asyncio
+import inspect
 import os.path
 import time
 import logging
@@ -462,6 +463,7 @@ class Blink:
         debug=False,
         filename_format=None,
         skip_watched=False,
+        download_thumbnails=False,
     ):
         """
         Download all videos from server since specified time.
@@ -481,6 +483,7 @@ class Blink:
                                 Signature: filename_format(created_at, camera_name,
                                 path) -> str. If None, uses default slugified format.
         :param skip_watched: Skip videos already marked as watched.
+        :param download_thumbnails: Download clip thumbnail (.jpg) alongside video.
         """
         if not isinstance(camera, list):
             camera = [camera]
@@ -498,6 +501,7 @@ class Blink:
             filename_format=filename_format,
             skip_watched=skip_watched,
             since_epochs=since_epochs,
+            download_thumbnails=download_thumbnails,
         )
 
     async def get_videos_metadata(
@@ -583,6 +587,31 @@ class Blink:
         filename = f"{slugify(filename)}.mp4"
         return os.path.join(path, filename)
 
+    async def _download_media_file(self, url, filename, label):
+        """Download a single media file if it does not already exist."""
+        if await aiofiles.ospath.isfile(filename):
+            _LOGGER.info("%s already exists, skipping...", filename)
+            return False
+
+        response = await self.do_http_get(url)
+        try:
+            if response is None or response.status != 200:
+                _LOGGER.error(
+                    "Unable to download %s %s (status: %s)",
+                    label,
+                    url,
+                    response.status if response is not None else "None",
+                )
+                return False
+            async with aiofiles.open(filename, "wb") as media_file:
+                await media_file.write(await response.read())
+            _LOGGER.info("Downloaded %s to %s", label, filename)
+            return True
+        finally:
+            release = getattr(response, "release", None)
+            if callable(release) and not inspect.iscoroutinefunction(release):
+                release()
+
     async def _parse_downloaded_items(
         self,
         result,
@@ -593,6 +622,7 @@ class Blink:
         filename_format=None,
         skip_watched=False,
         since_epochs=None,
+        download_thumbnails=False,
     ):
         """Parse downloaded videos.
 
@@ -605,6 +635,7 @@ class Blink:
                                 If None, uses default slugified format.
         :param skip_watched: Skip videos marked as watched.
         :param since_epochs: Optional minimum created_at epoch timestamp.
+        :param download_thumbnails: Download clip thumbnail (.jpg) alongside video.
         """
         # Use default formatter if none provided
         if filename_format is None:
@@ -650,22 +681,17 @@ class Blink:
             filename = filename_format(created_at, camera_name, path)
 
             if not debug:
-                if await aiofiles.ospath.isfile(filename):
-                    _LOGGER.info("%s already exists, skipping...", filename)
+                downloaded = await self._download_media_file(address, filename, "video")
+                if download_thumbnails:
+                    thumb_url = item.get("thumbnail")
+                    if thumb_url:
+                        thumb_filename = f"{os.path.splitext(filename)[0]}.jpg"
+                        if await self._download_media_file(
+                            thumb_url, thumb_filename, "thumbnail"
+                        ):
+                            downloaded = True
+                if not downloaded:
                     continue
-
-                response = await self.do_http_get(address)
-                if response is None or response.status != 200:
-                    _LOGGER.error(
-                        "Unable to download video %s (status: %s)",
-                        address,
-                        response.status if response is not None else "None",
-                    )
-                    continue
-                async with aiofiles.open(filename, "wb") as vidfile:
-                    await vidfile.write(await response.read())
-
-                _LOGGER.info("Downloaded video to %s", filename)
             else:
                 print(
                     f"Camera: {camera_name}, Timestamp: {created_at}, "

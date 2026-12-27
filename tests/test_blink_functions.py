@@ -499,3 +499,293 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         ):
             await self.blink.download_videos("/tmp", camera="foo", stop=2, delay=0)
             mock_open.assert_not_called()
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_thumbnails_default_false(self, mock_isfile):
+        """Test download_videos does not download thumbnails by default."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/clip1.mp4",
+                "thumbnail": "/thumb1.jpg",
+            }
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        resp = mock.MagicMock()
+        resp.status = 200
+        resp.read = mock.AsyncMock(return_value=b"video")
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink,
+                "do_http_get",
+                new_callable=mock.AsyncMock,
+                return_value=resp,
+            ) as mock_dl,
+            mock.patch("aiofiles.threadpool.sync_open", return_value=mock_file),
+        ):
+            await self.blink.download_videos("/tmp", camera="foo", stop=2, delay=0)
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/clip1.mp4"],
+            )
+            resp.release.assert_called_once()
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_thumbnails_true(self, mock_isfile):
+        """Test download_videos downloads both video and thumbnail when enabled."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/clip1.mp4",
+                "thumbnail": "/thumb1.jpg",
+            }
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        vid_resp = mock.MagicMock(status=200)
+        vid_resp.read = mock.AsyncMock(return_value=b"video")
+        thumb_resp = mock.MagicMock(status=200)
+        thumb_resp.read = mock.AsyncMock(return_value=b"thumb")
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink,
+                "do_http_get",
+                new_callable=mock.AsyncMock,
+                side_effect=[vid_resp, thumb_resp],
+            ) as mock_dl,
+            mock.patch(
+                "aiofiles.threadpool.sync_open", return_value=mock_file
+            ) as mock_open,
+        ):
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, download_thumbnails=True
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/clip1.mp4", "/thumb1.jpg"],
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_open.call_args_list],
+                [
+                    "/tmp/foo-2024-04-24t10-00-00-00-00.mp4",
+                    "/tmp/foo-2024-04-24t10-00-00-00-00.jpg",
+                ],
+            )
+            vid_resp.release.assert_called_once()
+            thumb_resp.release.assert_called_once()
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_thumbnails_when_video_exists(self, mock_isfile):
+        """Test thumbnail downloads when mp4 exists, and skips when jpg also exists."""
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/clip1.mp4",
+                "thumbnail": "/thumb1.jpg",
+            }
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        thumb_resp = mock.MagicMock(status=200)
+        thumb_resp.read = mock.AsyncMock(return_value=b"thumb")
+        mock_isfile.side_effect = lambda path: path.endswith(".mp4")
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink,
+                "do_http_get",
+                new_callable=mock.AsyncMock,
+                return_value=thumb_resp,
+            ) as mock_dl,
+            mock.patch(
+                "aiofiles.threadpool.sync_open", return_value=mock_file
+            ) as mock_open,
+        ):
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, download_thumbnails=True
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                ["/thumb1.jpg"],
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_open.call_args_list],
+                ["/tmp/foo-2024-04-24t10-00-00-00-00.jpg"],
+            )
+
+            mock_dl.reset_mock()
+            mock_open.reset_mock()
+            mock_isfile.side_effect = None
+            mock_isfile.return_value = True
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, download_thumbnails=True
+            )
+            mock_dl.assert_not_called()
+            mock_open.assert_not_called()
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_thumbnails_missing_or_failed(self, mock_isfile):
+        """Test missing thumbnail key and failed thumbnail response are handled."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/clip1.mp4",
+            },
+            {
+                "created_at": "2024-04-24T10:05:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/clip2.mp4",
+                "thumbnail": "/thumb2.jpg",
+            },
+            {
+                "created_at": "2024-04-24T10:10:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/clip3.mp4",
+                "thumbnail": "/thumb3.jpg",
+            },
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        vid_resp = mock.MagicMock(status=200)
+        vid_resp.read = mock.AsyncMock(return_value=b"video")
+        err_resp = mock.MagicMock(status=500)
+        err_resp.read = mock.AsyncMock(return_value=b"error")
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink,
+                "do_http_get",
+                new_callable=mock.AsyncMock,
+                side_effect=[vid_resp, vid_resp, None, vid_resp, err_resp],
+            ) as mock_dl,
+            mock.patch(
+                "aiofiles.threadpool.sync_open", return_value=mock_file
+            ) as mock_open,
+        ):
+            await self.blink.download_videos(
+                "/tmp", camera="foo", stop=2, delay=0, download_thumbnails=True
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_dl.call_args_list],
+                [
+                    "/clip1.mp4",
+                    "/clip2.mp4",
+                    "/thumb2.jpg",
+                    "/clip3.mp4",
+                    "/thumb3.jpg",
+                ],
+            )
+            self.assertEqual(mock_open.call_count, 3)
+            err_resp.release.assert_called_once()
+
+    @mock.patch("aiofiles.ospath.isfile")
+    async def test_download_videos_thumbnails_custom_filename_format(self, mock_isfile):
+        """Test thumbnail filename derives .jpg from custom filename_format."""
+        mock_isfile.return_value = False
+        self.blink.last_refresh = 0
+        clips = [
+            {
+                "created_at": "2024-04-24T10:00:00+00:00",
+                "device_name": "foo",
+                "deleted": False,
+                "media": "/clip1.mp4",
+                "thumbnail": "/thumb1.jpg",
+            }
+        ]
+        aiofiles.threadpool.wrap.register(mock.MagicMock)(
+            lambda *args, **kwargs: aiofiles.threadpool.AsyncBufferedIOBase(
+                *args, **kwargs
+            )
+        )
+        mock_file = mock.MagicMock(spec=BufferedIOBase)
+        resp = mock.MagicMock(status=200)
+        resp.read = mock.AsyncMock(return_value=b"data")
+
+        def custom_fmt(created_at, camera_name, path):
+            return f"{path}/custom_{camera_name}.mp4"
+
+        with (
+            mock.patch.object(
+                self.blink,
+                "get_videos_metadata",
+                new_callable=mock.AsyncMock,
+                return_value=clips,
+            ),
+            mock.patch.object(
+                self.blink,
+                "do_http_get",
+                new_callable=mock.AsyncMock,
+                return_value=resp,
+            ),
+            mock.patch(
+                "aiofiles.threadpool.sync_open", return_value=mock_file
+            ) as mock_open,
+        ):
+            await self.blink.download_videos(
+                "/tmp",
+                camera="foo",
+                stop=2,
+                delay=0,
+                filename_format=custom_fmt,
+                download_thumbnails=True,
+            )
+            self.assertEqual(
+                [call.args[0] for call in mock_open.call_args_list],
+                ["/tmp/custom_foo.mp4", "/tmp/custom_foo.jpg"],
+            )
