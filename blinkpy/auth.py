@@ -404,7 +404,8 @@ class Auth:
         """Process token response data."""
         self._oauth_v2 = True
         self.token = token_data.get("access_token")
-        self.refresh_token = token_data.get("refresh_token")
+        # The server may omit it, meaning the current one stays valid (RFC 6749, 6).
+        self.refresh_token = token_data.get("refresh_token") or self.refresh_token
 
         # Set expiration
         expires_in = token_data.get("expires_in", 3600)
