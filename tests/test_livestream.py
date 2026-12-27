@@ -1152,3 +1152,35 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
         await self.livestream.poll()
         self.assertEqual(mock_status.await_count, 2)
         mock_done.assert_awaited_once()
+
+    async def test_iter_mpegts_handles_ssl_and_oserror(self, mock_resp):
+        """Test iter_mpegts exits cleanly on SSLError or OSError."""
+        self.livestream.target_reader = mock.Mock()
+        self.livestream.target_reader.at_eof.return_value = False
+        self.livestream.target_writer = None
+        with (
+            mock.patch.object(self.livestream, "auth", new_callable=mock.AsyncMock),
+            mock.patch.object(self.livestream, "send", new_callable=mock.AsyncMock),
+            mock.patch.object(self.livestream, "poll", new_callable=mock.AsyncMock),
+            mock.patch.object(
+                self.livestream,
+                "_read_packet",
+                new_callable=mock.AsyncMock,
+                side_effect=OSError("reset"),
+            ),
+            mock.patch("blinkpy.api.request_command_done", new_callable=mock.AsyncMock),
+        ):
+            chunks = [c async for c in self.livestream.iter_mpegts()]
+        self.assertEqual(chunks, [])
+
+    @mock.patch("blinkpy.api.request_command_done", new_callable=mock.AsyncMock)
+    @mock.patch("blinkpy.api.request_command_status", new_callable=mock.AsyncMock)
+    async def test_poll_and_done_skip_when_command_id_is_none(
+        self, mock_status, mock_done, mock_resp
+    ):
+        """Test poll and _mark_command_done skip API calls when command_id is None."""
+        self.livestream.command_id = None
+        await self.livestream.poll()
+        await self.livestream._mark_command_done()
+        mock_status.assert_not_awaited()
+        mock_done.assert_not_awaited()
