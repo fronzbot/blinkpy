@@ -41,6 +41,7 @@ class Auth:
         app_build=APP_BUILD,
         callback=None,
         accept_language=None,
+        save_password=True,
         password_login=True,
     ):
         """
@@ -52,6 +53,9 @@ class Auth:
                              - password
         :param no_prompt: Should any user input prompts
                           be suppressed? True/FALSE
+        :param save_password: Should login_attributes (and so
+                              Blink.save) include the password?
+                              TRUE/False
         :param password_login: Should startup fall back to a full
                                username/password login when the token
                                refresh fails? TRUE/False. Set to False
@@ -77,6 +81,7 @@ class Auth:
         self._agent = agent
         self._app_build = app_build
         self.accept_language = accept_language
+        self.save_password = save_password
         self.password_login = password_login
         self._oauth_v2 = False
         self._owns_session = session is None
@@ -111,6 +116,8 @@ class Auth:
         self.data["account_id"] = self.account_id
         self.data["user_id"] = self.user_id
         self.data["hardware_id"] = self.hardware_id
+        if not self.save_password:
+            return {key: value for key, value in self.data.items() if key != "password"}
         return self.data
 
     @property

@@ -165,6 +165,9 @@ integrations, you can also pass a zero-argument callable via ``Auth(..., callbac
 to be notified whenever tokens are refreshed so you can save the updated
 ``blink.auth.login_attributes`` immediately.
 
+The saved attributes also include your password. To leave it out, create the handler with
+``Auth(..., save_password=False)``.
+
 Getting cameras
 ===============
 
