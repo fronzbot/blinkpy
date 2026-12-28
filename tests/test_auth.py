@@ -278,6 +278,25 @@ class TestAuth(IsolatedAsyncioTestCase):
             await self.auth.refresh_tokens(refresh=True)
         self.assertTrue(self.auth.is_errored)
 
+    @mock.patch("blinkpy.auth.api.oauth_refresh_token")
+    async def test_refresh_keeps_token_when_response_omits_it(self, mock_oauth_refresh):
+        """Test the refresh token is kept if the response has no new one."""
+        self.auth._oauth_v2 = True
+        self.auth.refresh_token = "old_refresh"
+        self.auth.host = "prod.immedia-semi.com"
+        self.auth.region_id = "prod"
+        self.auth.account_id = 12345
+        mock_oauth_refresh.return_value = {
+            "access_token": "new_access",
+            "expires_in": 3600,
+        }
+        self.assertTrue(await self.auth.refresh_tokens(refresh=True))
+        self.assertEqual(self.auth.token, "new_access")
+        self.assertEqual(self.auth.refresh_token, "old_refresh")
+
+        self.auth.expiration_date = 0
+        self.assertTrue(self.auth.need_refresh())
+
     @mock.patch(
         "blinkpy.auth.Auth.validate_response", mock.AsyncMock(return_value="ok")
     )
