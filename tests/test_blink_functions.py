@@ -791,6 +791,7 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
                 [call.args[0] for call in mock_open.call_args_list],
                 ["/tmp/custom_foo.mp4", "/tmp/custom_foo.jpg"],
             )
+
     @mock.patch("blinkpy.blinkpy.api.request_clips")
     async def test_get_videos_metadata_filters_by_camera(self, mock_req):
         """Test get_videos_metadata filters results when camera is specified."""
