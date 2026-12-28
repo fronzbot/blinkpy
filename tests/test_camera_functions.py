@@ -437,3 +437,50 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.assertIsNone(await self.camera.get_liveview_info())
         with self.assertRaises(ValueError):
             await self.camera.init_livestream()
+
+    async def test_update_cache_video_option(self, mock_resp):
+        """Test camera.update caches video by default and respects cache_video=False."""
+        self.camera.motion_detected = True
+        self.camera.sync.last_records = {
+            "new": [{"clip": "/test.mp4", "time": "1970-01-01T00:00:00"}]
+        }
+
+        # Default (cache_video=True) downloads and caches video clip
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+            mresp.MockResponse({"foobar": 200}, 200, raw_data="video_bytes"),
+        ]
+        await self.camera.update(CONFIG, force_cache=True, expire_clips=False)
+        self.assertEqual(
+            self.camera.clip, "https://rest-test.immedia-semi.com/test.mp4"
+        )
+        self.assertEqual(self.camera.image_from_cache, "thumb_bytes")
+        self.assertEqual(self.camera.video_from_cache, "video_bytes")
+
+        # Opting out via blink.cache_video=False skips video download
+        self.camera._cached_video = None
+        self.blink.cache_video = False
+        mock_resp.reset_mock()
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+        ]
+        await self.camera.update(CONFIG, force_cache=True, expire_clips=False)
+        self.assertIsNone(self.camera.video_from_cache)
+        requested_urls = [call.kwargs.get("url") for call in mock_resp.call_args_list]
+        self.assertFalse(
+            any(url and url.endswith("/test.mp4") for url in requested_urls)
+        )
+
+        # Explicit cache_video=True per call overrides blink.cache_video=False
+        mock_resp.reset_mock()
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+            mresp.MockResponse({"foobar": 200}, 200, raw_data="video_bytes_override"),
+        ]
+        await self.camera.update(
+            CONFIG, force_cache=True, expire_clips=False, cache_video=True
+        )
+        self.assertEqual(self.camera.video_from_cache, "video_bytes_override")

@@ -561,6 +561,87 @@ class BlinkSyncModule:
         self._local_storage_status = status
         return status
 
+    async def delete_all_local_storage(self):
+        """Delete all clips stored in the sync module's local storage.
+
+        :returns: The API response dict, or ``None`` if local storage is
+            inactive or the request fails.
+        """
+        if not self.local_storage:
+            return None
+
+        response = await api.request_local_storage_delete_all(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["manifest"].clear()
+        self._local_storage["manifest_stale"] = True
+        self._local_storage["last_manifest_id"] = None
+        return response
+
+    async def format_local_storage(self):
+        """Format the USB drive attached to the sync module.
+
+        :returns: The API response dict, or ``None`` if the sync module is
+            uninitialized or incompatible with local storage, or the request
+            fails.
+        """
+        if not self.sync_id or not self._local_storage["compatible"]:
+            return None
+
+        response = await api.request_local_storage_format(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["manifest"].clear()
+        self._local_storage["manifest_stale"] = True
+        self._local_storage["last_manifest_id"] = None
+        self._local_storage_status = {}
+        return response
+
+    async def eject_local_storage(self):
+        """Safely eject the USB drive attached to the sync module.
+
+        :returns: The API response dict, or ``None`` if local storage is
+            inactive or the request fails.
+        """
+        if not self.local_storage:
+            return None
+
+        response = await api.request_local_storage_eject(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["status"] = False
+        self._local_storage["manifest_stale"] = True
+        return response
+
+    async def mount_local_storage(self):
+        """Mount the USB drive attached to the sync module.
+
+        :returns: The API response dict, or ``None`` if the sync module is
+            uninitialized or incompatible with local storage, or the request
+            fails.
+        """
+        if not self.sync_id or not self._local_storage["compatible"]:
+            return None
+
+        response = await api.request_local_storage_mount(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["status"] = True
+        self._local_storage["manifest_stale"] = True
+        return response
+
     async def poll_local_storage_manifest(
         self, manifest_request_id=None, max_retries=4
     ):

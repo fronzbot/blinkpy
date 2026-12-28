@@ -60,6 +60,7 @@ class Blink:
         no_owls=False,
         session=None,
         accept_language=None,
+        cache_video=True,
     ):
         """
         Initialize Blink system.
@@ -75,6 +76,9 @@ class Blink:
                         if you don't have these in your network.
         :param accept_language: Optional Accept-Language header value for API \
                                 requests (e.g., "de-DE,de;q=0.9").
+        :param cache_video: Automatically download and cache the latest video clip \
+                            during camera updates. Defaults to True; set to False so \
+                            motion clips are not marked as watched on Blink servers.
         """
         self.auth = Auth(session=session, accept_language=accept_language)
         self.network_ids = []
@@ -90,6 +94,7 @@ class Blink:
         self.available = False
         self.homescreen = {}
         self.no_owls = no_owls
+        self.cache_video = cache_video
 
     @property
     def client_id(self):
@@ -105,6 +110,10 @@ class Blink:
     def account_id(self):
         """Return the account id."""
         return self.auth.account_id
+
+    async def close(self):
+        """Close underlying auth session if owned by Blink."""
+        await self.auth.close()
 
     async def prompt_2fa(self):
         """Prompt user for two-factor authentication code."""
@@ -148,7 +157,8 @@ class Blink:
         """
         if force or force_cache or self.check_if_ok_to_update():
             if not self.available:
-                await self.setup_post_verify()
+                if not await self.setup_post_verify():
+                    return False
 
             await self.get_homescreen()
 
@@ -441,6 +451,8 @@ class Blink:
     async def get_status(self):
         """Get the blink system notification status."""
         response = await api.request_notification_flags(self)
+        if not response:
+            return {}
         return response.get("notifications", response)
 
     async def set_status(self, data_dict={}):
@@ -564,6 +576,10 @@ class Blink:
                 break
             if not pagination_key:
                 break
+        if camera != "all":
+            cameras = camera if isinstance(camera, list) else [camera]
+            if "all" not in cameras:
+                videos = [v for v in videos if v.get("device_name") in cameras]
         return videos
 
     async def do_http_get(self, address):

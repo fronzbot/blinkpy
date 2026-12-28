@@ -72,6 +72,7 @@ class Auth:
         self._app_build = app_build
         self.accept_language = accept_language
         self._oauth_v2 = False
+        self._owns_session = session is None
         self.session = session if session else ClientSession()
         self._refresh_lock = asyncio.Lock()
 
@@ -84,6 +85,11 @@ class Auth:
             uuid.UUID(self.hardware_id)
         except (TypeError, ValueError):
             self.hardware_id = str(uuid.uuid4()).upper()
+
+    async def close(self):
+        """Close the HTTP session if owned by this Auth instance."""
+        if self._owns_session and self.session and not self.session.closed:
+            await self.session.close()
 
     @property
     def login_attributes(self):
@@ -404,7 +410,8 @@ class Auth:
         """Process token response data."""
         self._oauth_v2 = True
         self.token = token_data.get("access_token")
-        self.refresh_token = token_data.get("refresh_token")
+        # The server may omit it, meaning the current one stays valid (RFC 6749, 6).
+        self.refresh_token = token_data.get("refresh_token") or self.refresh_token
 
         # Set expiration
         expires_in = token_data.get("expires_in", 3600)
