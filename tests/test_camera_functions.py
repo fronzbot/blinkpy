@@ -406,3 +406,81 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         ]
         await self.camera.update(config, expire_clips=False, force=True)
         self.assertEqual(self.camera.battery_level, None)
+
+    async def test_night_vision_catalina_empty_and_missing_key(self, mock_resp):
+        """Test night_vision handles empty camera list or missing illuminator key."""
+        self.camera.product_type = "catalina"
+        mock_resp.return_value = {"camera": []}
+        res = await self.camera.night_vision
+        self.assertEqual(
+            res,
+            {
+                "night_vision_control": None,
+                "illuminator_enable": None,
+                "illuminator_enable_v2": None,
+            },
+        )
+
+    @mock.patch("blinkpy.api.request_camera_liveview", new_callable=mock.AsyncMock)
+    async def test_liveview_handles_none_or_missing_server(
+        self, mock_liveview, mock_resp
+    ):
+        """Test get_liveview/get_liveview_info/init_livestream guard missing server."""
+        mock_liveview.return_value = None
+        self.assertIsNone(await self.camera.get_liveview())
+        self.assertIsNone(await self.camera.get_liveview_info())
+        with self.assertRaises(ValueError):
+            await self.camera.init_livestream()
+
+        mock_liveview.return_value = {"message": "busy"}
+        self.assertIsNone(await self.camera.get_liveview())
+        self.assertIsNone(await self.camera.get_liveview_info())
+        with self.assertRaises(ValueError):
+            await self.camera.init_livestream()
+
+    async def test_update_cache_video_option(self, mock_resp):
+        """Test camera.update caches video by default and respects cache_video=False."""
+        self.camera.motion_detected = True
+        self.camera.sync.last_records = {
+            "new": [{"clip": "/test.mp4", "time": "1970-01-01T00:00:00"}]
+        }
+
+        # Default (cache_video=True) downloads and caches video clip
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+            mresp.MockResponse({"foobar": 200}, 200, raw_data="video_bytes"),
+        ]
+        await self.camera.update(CONFIG, force_cache=True, expire_clips=False)
+        self.assertEqual(
+            self.camera.clip, "https://rest-test.immedia-semi.com/test.mp4"
+        )
+        self.assertEqual(self.camera.image_from_cache, "thumb_bytes")
+        self.assertEqual(self.camera.video_from_cache, "video_bytes")
+
+        # Opting out via blink.cache_video=False skips video download
+        self.camera._cached_video = None
+        self.blink.cache_video = False
+        mock_resp.reset_mock()
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+        ]
+        await self.camera.update(CONFIG, force_cache=True, expire_clips=False)
+        self.assertIsNone(self.camera.video_from_cache)
+        requested_urls = [call.kwargs.get("url") for call in mock_resp.call_args_list]
+        self.assertFalse(
+            any(url and url.endswith("/test.mp4") for url in requested_urls)
+        )
+
+        # Explicit cache_video=True per call overrides blink.cache_video=False
+        mock_resp.reset_mock()
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({"test": 200}, 200, raw_data="thumb_bytes"),
+            mresp.MockResponse({"foobar": 200}, 200, raw_data="video_bytes_override"),
+        ]
+        await self.camera.update(
+            CONFIG, force_cache=True, expire_clips=False, cache_video=True
+        )
+        self.assertEqual(self.camera.video_from_cache, "video_bytes_override")

@@ -117,6 +117,7 @@ class BlinkLiveStream:
         self._closed = False
         self._stopped = False
         self._command_done = False
+        self._done_lock = asyncio.Lock()
         self._tasks = []
 
     def add_auth_header_string_field(self, auth_header, field_string, max_length):
@@ -239,8 +240,8 @@ class BlinkLiveStream:
 
     async def feed(self):
         """Connect to and stream from the target server."""
-        await self.auth()
         try:
+            await self.auth()
             await asyncio.gather(self.recv(), self.send(), self.poll())
         except Exception:
             _LOGGER.exception("Error while handling stream")
@@ -297,6 +298,12 @@ class BlinkLiveStream:
                     msgtype, payload = await self._read_packet()
                 except asyncio.IncompleteReadError:
                     break
+                except ssl.SSLError as err:
+                    if err.reason != "APPLICATION_DATA_AFTER_CLOSE_NOTIFY":
+                        _LOGGER.exception("SSL error while receiving data")
+                    break
+                except OSError:
+                    break
                 if payload is None or msgtype != 0x00:
                     continue
                 if not payload or payload[0] != _TS_SYNC_BYTE:
@@ -315,13 +322,16 @@ class BlinkLiveStream:
 
     async def _mark_command_done(self):
         """Mark the LiveView command done, once per session."""
-        if self._command_done:
+        if self._command_done or self.command_id is None:
             return
-        response = await api.request_command_done(
-            self.camera.sync.blink, self.camera.network_id, self.command_id
-        )
-        self._command_done = True
-        _LOGGER.debug("Command done response: %s", response)
+        async with self._done_lock:
+            if self._command_done or self.command_id is None:
+                return
+            response = await api.request_command_done(
+                self.camera.sync.blink, self.camera.network_id, self.command_id
+            )
+            self._command_done = True
+            _LOGGER.debug("Command done response: %s", response)
 
     async def aclose(self):
         """Close target connection and mark the LiveView command done."""
@@ -511,6 +521,8 @@ class BlinkLiveStream:
 
     async def poll(self):
         """Poll the command API for the stream."""
+        if self.command_id is None:
+            return
         try:
             while not self.target_reader.at_eof():
                 _LOGGER.debug("Polling command API")

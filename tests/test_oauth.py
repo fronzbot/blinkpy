@@ -3,6 +3,8 @@
 import pytest
 import uuid
 from unittest.mock import Mock, AsyncMock, patch
+from aiohttp import ContentTypeError
+from blinkpy.helpers.oauth_parser import OAuthArgsParser
 from blinkpy.helpers.pkce import generate_pkce_pair
 from blinkpy import api
 from blinkpy.auth import Auth, BlinkTwoFARequiredError
@@ -440,3 +442,48 @@ async def test_request_login_sends_2fa_code_header():
 
     headers = auth.query.call_args.kwargs["headers"]
     assert headers["2fa-code"] == "123456"
+
+
+@pytest.mark.asyncio
+async def test_oauth_parser_handles_chunked_script_data():
+    """Test OAuthArgsParser extracts csrf-token across multiple handle_data calls."""
+    parser = OAuthArgsParser()
+    parser.handle_starttag(
+        "script", [("id", "oauth-args"), ("type", "application/json")]
+    )
+    parser.handle_data('{"csrf-')
+    parser.handle_data('token": "chunked_csrf"}')
+    parser.handle_endtag("script")
+    assert parser.csrf_token == "chunked_csrf"
+
+
+@pytest.mark.asyncio
+async def test_oauth_refresh_token_non_json_returns_none_and_releases():
+    """Test oauth_refresh_token handles ContentTypeError on 200 and releases."""
+    auth = Mock()
+    auth.session = Mock()
+    response = Mock()
+    response.status = 200
+    response.json = AsyncMock(side_effect=ContentTypeError(Mock(), ()))
+    response.release = Mock()
+    auth.session.post = AsyncMock(return_value=response)
+
+    result = await api.oauth_refresh_token(auth, "rt", "hw")
+    assert result is None
+    response.release.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_auth_close_only_closes_owned_session():
+    """Test Auth.close closes self-created sessions but not external ones."""
+    external_session = Mock()
+    external_session.closed = False
+    external_session.close = AsyncMock()
+    auth_ext = Auth(session=external_session)
+    await auth_ext.close()
+    external_session.close.assert_not_called()
+
+    auth_own = Auth()
+    assert not auth_own.session.closed
+    await auth_own.close()
+    assert auth_own.session.closed
