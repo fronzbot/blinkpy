@@ -12,6 +12,8 @@ owned by Immedia Inc., see www.blinkforhome.com for more information.
 blinkpy is in no way affiliated with Blink, nor Immedia Inc.
 """
 
+import asyncio
+import inspect
 import os.path
 import time
 import logging
@@ -58,6 +60,7 @@ class Blink:
         no_owls=False,
         session=None,
         accept_language=None,
+        cache_video=True,
     ):
         """
         Initialize Blink system.
@@ -73,6 +76,9 @@ class Blink:
                         if you don't have these in your network.
         :param accept_language: Optional Accept-Language header value for API \
                                 requests (e.g., "de-DE,de;q=0.9").
+        :param cache_video: Automatically download and cache the latest video clip \
+                            during camera updates. Defaults to True; set to False so \
+                            motion clips are not marked as watched on Blink servers.
         """
         self.auth = Auth(session=session, accept_language=accept_language)
         self.network_ids = []
@@ -88,6 +94,7 @@ class Blink:
         self.available = False
         self.homescreen = {}
         self.no_owls = no_owls
+        self.cache_video = cache_video
 
     @property
     def client_id(self):
@@ -103,6 +110,10 @@ class Blink:
     def account_id(self):
         """Return the account id."""
         return self.auth.account_id
+
+    async def close(self):
+        """Close underlying auth session if owned by Blink."""
+        await self.auth.close()
 
     async def prompt_2fa(self):
         """Prompt user for two-factor authentication code."""
@@ -146,7 +157,8 @@ class Blink:
         """
         if force or force_cache or self.check_if_ok_to_update():
             if not self.available:
-                await self.setup_post_verify()
+                if not await self.setup_post_verify():
+                    return False
 
             await self.get_homescreen()
 
@@ -370,10 +382,10 @@ class Blink:
             lotus_cameras = await self.setup_lotus()
             for camera in mini_cameras:
                 for network, camera_info in camera.items():
-                    all_cameras[network].append(camera_info)
+                    all_cameras.setdefault(network, []).append(camera_info)
             for camera in lotus_cameras:
                 for network, camera_info in camera.items():
-                    all_cameras[network].append(camera_info)
+                    all_cameras.setdefault(network, []).append(camera_info)
             return all_cameras
         except (KeyError, TypeError) as ex:
             _LOGGER.error("Unable to retrieve cameras from response %s", response)
@@ -439,6 +451,8 @@ class Blink:
     async def get_status(self):
         """Get the blink system notification status."""
         response = await api.request_notification_flags(self)
+        if not response:
+            return {}
         return response.get("notifications", response)
 
     async def set_status(self, data_dict={}):
@@ -461,6 +475,7 @@ class Blink:
         debug=False,
         filename_format=None,
         skip_watched=False,
+        download_thumbnails=False,
     ):
         """
         Download all videos from server since specified time.
@@ -480,6 +495,7 @@ class Blink:
                                 Signature: filename_format(created_at, camera_name,
                                 path) -> str. If None, uses default slugified format.
         :param skip_watched: Skip videos already marked as watched.
+        :param download_thumbnails: Download clip thumbnail (.jpg) alongside video.
         """
         if not isinstance(camera, list):
             camera = [camera]
@@ -497,6 +513,7 @@ class Blink:
             filename_format=filename_format,
             skip_watched=skip_watched,
             since_epochs=since_epochs,
+            download_thumbnails=download_thumbnails,
         )
 
     async def get_videos_metadata(
@@ -559,6 +576,10 @@ class Blink:
                 break
             if not pagination_key:
                 break
+        if camera != "all":
+            cameras = camera if isinstance(camera, list) else [camera]
+            if "all" not in cameras:
+                videos = [v for v in videos if v.get("device_name") in cameras]
         return videos
 
     async def do_http_get(self, address):
@@ -582,6 +603,31 @@ class Blink:
         filename = f"{slugify(filename)}.mp4"
         return os.path.join(path, filename)
 
+    async def _download_media_file(self, url, filename, label):
+        """Download a single media file if it does not already exist."""
+        if await aiofiles.ospath.isfile(filename):
+            _LOGGER.info("%s already exists, skipping...", filename)
+            return False
+
+        response = await self.do_http_get(url)
+        try:
+            if response is None or response.status != 200:
+                _LOGGER.error(
+                    "Unable to download %s %s (status: %s)",
+                    label,
+                    url,
+                    response.status if response is not None else "None",
+                )
+                return False
+            async with aiofiles.open(filename, "wb") as media_file:
+                await media_file.write(await response.read())
+            _LOGGER.info("Downloaded %s to %s", label, filename)
+            return True
+        finally:
+            release = getattr(response, "release", None)
+            if callable(release) and not inspect.iscoroutinefunction(release):
+                release()
+
     async def _parse_downloaded_items(
         self,
         result,
@@ -592,6 +638,7 @@ class Blink:
         filename_format=None,
         skip_watched=False,
         since_epochs=None,
+        download_thumbnails=False,
     ):
         """Parse downloaded videos.
 
@@ -604,6 +651,7 @@ class Blink:
                                 If None, uses default slugified format.
         :param skip_watched: Skip videos marked as watched.
         :param since_epochs: Optional minimum created_at epoch timestamp.
+        :param download_thumbnails: Download clip thumbnail (.jpg) alongside video.
         """
         # Use default formatter if none provided
         if filename_format is None:
@@ -649,22 +697,24 @@ class Blink:
             filename = filename_format(created_at, camera_name, path)
 
             if not debug:
-                if await aiofiles.ospath.isfile(filename):
-                    _LOGGER.info("%s already exists, skipping...", filename)
+                downloaded = await self._download_media_file(address, filename, "video")
+                if download_thumbnails:
+                    thumb_url = item.get("thumbnail")
+                    if thumb_url:
+                        thumb_filename = f"{os.path.splitext(filename)[0]}.jpg"
+                        if await self._download_media_file(
+                            thumb_url, thumb_filename, "thumbnail"
+                        ):
+                            downloaded = True
+                if not downloaded:
                     continue
-
-                response = await self.do_http_get(address)
-                async with aiofiles.open(filename, "wb") as vidfile:
-                    await vidfile.write(await response.read())
-
-                _LOGGER.info("Downloaded video to %s", filename)
             else:
                 print(
                     f"Camera: {camera_name}, Timestamp: {created_at}, "
                     f"Address: {address}, Filename: {filename}"
                 )
             if delay > 0:
-                time.sleep(delay)
+                await asyncio.sleep(delay)
 
 
 class BlinkSetupError(Exception):

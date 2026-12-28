@@ -187,10 +187,11 @@ with ``force=True``, but use it only for debugging since it bypasses internal re
 
 .. code:: python
 
+    blink = Blink()                   # pass cache_video=False to skip automatic video clip caching
     camera = blink.cameras["SOME CAMERA NAME"]
-    await blink.refresh(force=True)  # force a cache update - USE WITH CAUTION
-    camera.image_from_cache          # bytes-like image object (jpg)
-    camera.video_from_cache          # bytes-like video object (mp4)
+    await blink.refresh(force=True)   # force a cache update - USE WITH CAUTION
+    camera.image_from_cache           # bytes-like image object (jpg)
+    camera.video_from_cache           # bytes-like video object (mp4, unless cache_video=False)
 
 You can also snap a new thumbnail and save images or videos to disk:
 
