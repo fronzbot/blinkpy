@@ -310,9 +310,11 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
 
     @mock.patch("blinkpy.blinkpy.api.request_notification_flags")
     async def test_get_status_malformed(self, mock_req):
-        """Test get of notification flags with malformed response."""
+        """Test get of notification flags with malformed or None response."""
         mock_req.return_value = {"nobueno": {"foo": False}}
         self.assertDictEqual(await self.blink.get_status(), {"nobueno": {"foo": False}})
+        mock_req.return_value = None
+        self.assertDictEqual(await self.blink.get_status(), {})
 
     @mock.patch("blinkpy.blinkpy.api.request_set_notification_flag")
     async def test_set_status(self, mock_req):
@@ -499,3 +501,16 @@ class TestBlinkFunctions(IsolatedAsyncioTestCase):
         ):
             await self.blink.download_videos("/tmp", camera="foo", stop=2, delay=0)
             mock_open.assert_not_called()
+
+    @mock.patch("blinkpy.blinkpy.api.request_clips")
+    async def test_get_videos_metadata_filters_by_camera(self, mock_req):
+        """Test get_videos_metadata filters results when camera is specified."""
+        clips = [
+            {"created_at": "1970", "device_name": "cam1", "media": "/1.mp4"},
+            {"created_at": "1970", "device_name": "cam2", "media": "/2.mp4"},
+        ]
+        mock_req.return_value = {"media": clips, "pagination_key": None}
+        self.blink.last_refresh = 0
+        res = await self.blink.get_videos_metadata(camera="cam1")
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["device_name"], "cam1")
