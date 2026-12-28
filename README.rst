@@ -165,6 +165,9 @@ integrations, you can also pass a zero-argument callable via ``Auth(..., callbac
 to be notified whenever tokens are refreshed so you can save the updated
 ``blink.auth.login_attributes`` immediately.
 
+The saved attributes also include your password. To leave it out, create the handler with
+``Auth(..., save_password=False)``.
+
 Getting cameras
 ===============
 
@@ -184,10 +187,11 @@ with ``force=True``, but use it only for debugging since it bypasses internal re
 
 .. code:: python
 
+    blink = Blink()                   # pass cache_video=False to skip automatic video clip caching
     camera = blink.cameras["SOME CAMERA NAME"]
-    await blink.refresh(force=True)  # force a cache update - USE WITH CAUTION
-    camera.image_from_cache          # bytes-like image object (jpg)
-    camera.video_from_cache          # bytes-like video object (mp4)
+    await blink.refresh(force=True)   # force a cache update - USE WITH CAUTION
+    camera.image_from_cache           # bytes-like image object (jpg)
+    camera.video_from_cache           # bytes-like video object (mp4, unless cache_video=False)
 
 You can also snap a new thumbnail and save images or videos to disk:
 
@@ -224,6 +228,19 @@ Additional Camera Controls
         output_dir="/tmp",
         file_pattern="${created}_${name}.mp4",
     )
+
+Video metadata and AI descriptions
+----------------------------------
+
+``Blink.get_videos_metadata()`` returns clip metadata including AI video descriptions in the ``ai_vd`` field (``full_description`` and ``short_description``) when available. By default, descriptions are returned in English; pass ``accept_language`` to ``Blink()`` or ``get_videos_metadata()`` to request another language:
+
+.. code:: python
+
+    blink = Blink(accept_language="de-DE,de;q=0.9")
+    clips = await blink.get_videos_metadata(since="2026/12/01 00:00")
+    for clip in clips:
+        ai_desc = clip.get("ai_vd", {})
+        print(ai_desc.get("short_description"), ai_desc.get("full_description"))
 
 Arming Blink
 ============

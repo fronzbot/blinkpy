@@ -249,6 +249,47 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         )
 
     @pytest.mark.asyncio
+    async def test_check_new_videos_keeps_newest_after_quiet_refresh(self, mock_resp):
+        """Test a refresh without new clips keeps the newest record, not the last."""
+        sync_module = self.blink.sync["test"]
+        sync_module.cameras = {"foo": None}
+        sync_module.motion_interval = 1
+        sync_module.blink.last_refresh = 1000
+
+        # Refresh 1: no clips yet.
+        mock_resp.return_value = {"media": []}
+        self.assertTrue(await sync_module.check_new_videos())
+
+        # Refresh 2: a new clip and an older, late uploaded clip, newest first.
+        newer_clip = {
+            "id": 2,
+            "device_name": "foo",
+            "media": "/foo/newer.mp4",
+            "created_at": "1970-01-01T00:16:50+00:00",
+            "clip_length": 5,
+        }
+        older_clip = {
+            "id": 1,
+            "device_name": "foo",
+            "media": "/foo/older.mp4",
+            "created_at": "1970-01-01T00:16:00+00:00",
+            "clip_length": 20,
+        }
+        sync_module.blink.last_refresh = 1010
+        mock_resp.return_value = {"media": [newer_clip, older_clip]}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": True})
+
+        # Refresh 3: nothing new, the newest record must stay.
+        sync_module.blink.last_refresh = 1100
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": False})
+        self.assertEqual(
+            sync_module.last_records["foo"],
+            [{"clip": "/foo/newer.mp4", "time": "1970-01-01T00:16:50+00:00"}],
+        )
+
+    @pytest.mark.asyncio
     async def test_check_new_videos_startup_does_not_fire_old_clip(self, mock_resp):
         """Test pre-startup clips in lookback window seed without firing motion."""
         sync_module = self.blink.sync["test"]

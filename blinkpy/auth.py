@@ -1,5 +1,6 @@
 """Login handler for blink."""
 
+import asyncio
 import time
 import uuid
 import logging
@@ -39,6 +40,9 @@ class Auth:
         agent=DEFAULT_USER_AGENT,
         app_build=APP_BUILD,
         callback=None,
+        accept_language=None,
+        save_password=True,
+        password_login=True,
     ):
         """
         Initialize auth handler.
@@ -49,6 +53,14 @@ class Auth:
                              - password
         :param no_prompt: Should any user input prompts
                           be suppressed? True/FALSE
+        :param save_password: Should login_attributes (and so
+                              Blink.save) include the password?
+                              TRUE/False
+        :param password_login: Should startup fall back to a full
+                               username/password login when the token
+                               refresh fails? TRUE/False. Set to False
+                               for token-only setups; startup then
+                               raises TokenRefreshFailed instead.
         """
         if login_data is None:
             login_data = {}
@@ -68,7 +80,13 @@ class Auth:
         self.no_prompt = no_prompt
         self._agent = agent
         self._app_build = app_build
+        self.accept_language = accept_language
+        self.save_password = save_password
+        self.password_login = password_login
+        self._oauth_v2 = False
+        self._owns_session = session is None
         self.session = session if session else ClientSession()
+        self._refresh_lock = asyncio.Lock()
 
         # Callback to notify on token refresh
         self.callback = callback
@@ -79,6 +97,11 @@ class Auth:
             uuid.UUID(self.hardware_id)
         except (TypeError, ValueError):
             self.hardware_id = str(uuid.uuid4()).upper()
+
+    async def close(self):
+        """Close the HTTP session if owned by this Auth instance."""
+        if self._owns_session and self.session and not self.session.closed:
+            await self.session.close()
 
     @property
     def login_attributes(self):
@@ -93,6 +116,8 @@ class Auth:
         self.data["account_id"] = self.account_id
         self.data["user_id"] = self.user_id
         self.data["hardware_id"] = self.hardware_id
+        if not self.save_password:
+            return {key: value for key, value in self.data.items() if key != "password"}
         return self.data
 
     @property
@@ -100,12 +125,15 @@ class Auth:
         """Return authorization header."""
         if self.token is None:
             return None
-        return {
+        headers = {
             # "APP-BUILD": self._app_build,
             "Authorization": f"Bearer {self.token}",
             # "User-Agent": self._agent,
             "Content-Type": "application/json",
         }
+        if self.accept_language:
+            headers["Accept-Language"] = self.accept_language
+        return headers
 
     def validate_login(self):
         """Check login information and prompt if not available."""
@@ -155,6 +183,16 @@ class Auth:
             _LOGGER.info(
                 f"{'Refreshing' if refresh else 'Obtaining'} authentication token."
             )
+            if refresh and self._oauth_v2 and self.refresh_token and self.hardware_id:
+                token_data = await api.oauth_refresh_token(
+                    self, self.refresh_token, self.hardware_id
+                )
+                if not token_data:
+                    raise TokenRefreshFailed
+                await self._process_token_data(token_data)
+                self.is_errored = False
+                return True
+
             self.login_response = await self.login(refresh=refresh)
             self.extract_login_info()
 
@@ -204,6 +242,11 @@ class Auth:
             except Exception as error:
                 _LOGGER.debug("OAuth v2 refresh failed: %s", error)
 
+        if not self.password_login:
+            raise TokenRefreshFailed(
+                "Token refresh failed and password login is disabled"
+            )
+
         _LOGGER.debug("Attempting OAuth v2 login flow")
         success = await self._oauth_login_flow()
         if success:
@@ -235,8 +278,10 @@ class Auth:
 
     def need_refresh(self):
         """Check if token needs refresh."""
+        if self.refresh_token is None:
+            return False
         if self.expiration_date is None:
-            return self.refresh_token is not None
+            return True
 
         return self.expiration_date - time.time() < 60
 
@@ -264,14 +309,15 @@ class Auth:
         """
         try:
             if not skip_refresh_check and self.need_refresh():
-                await self.refresh_tokens(refresh=True)
+                async with self._refresh_lock:
+                    if self.need_refresh():
+                        await self.refresh_tokens(refresh=True)
+                        if self.callback is not None:
+                            self.callback()
 
-                if "Authorization" in headers:
+                if headers and "Authorization" in headers:
                     # update the authorization header with the new token
                     headers["Authorization"] = f"Bearer {self.token}"
-
-                if self.callback is not None:
-                    self.callback()
 
             if reqtype == "get":
                 response = await self.session.get(
@@ -342,6 +388,9 @@ class Auth:
         # Step 4: Login
         email = self.data.get("username")
         password = self.data.get("password")
+        if not email or not password:
+            _LOGGER.error("Username and password required for OAuth login")
+            return False
 
         login_result = await api.oauth_signin(self, email, password, csrf_token)
 
@@ -378,8 +427,10 @@ class Auth:
 
     async def _process_token_data(self, token_data):
         """Process token response data."""
+        self._oauth_v2 = True
         self.token = token_data.get("access_token")
-        self.refresh_token = token_data.get("refresh_token")
+        # The server may omit it, meaning the current one stays valid (RFC 6749, 6).
+        self.refresh_token = token_data.get("refresh_token") or self.refresh_token
 
         # Set expiration
         expires_in = token_data.get("expires_in", 3600)

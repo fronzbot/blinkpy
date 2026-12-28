@@ -6,6 +6,7 @@ import string
 from json import dumps
 from asyncio import sleep
 from urllib.parse import urlencode, urlparse, urlsplit, parse_qs
+from aiohttp import ContentTypeError
 from blinkpy.helpers.util import (
     get_time,
     Throttle,
@@ -407,15 +408,18 @@ async def request_videos(blink, time=None, page=0):
     return response
 
 
-async def request_clips(blink, time=None, pagination_key=None):
+async def request_clips(blink, time=None, pagination_key=None, accept_language=None):
     """
     Perform a request for one page of clips (media entries with a video).
 
     :param blink: Blink instance.
     :param time: Get clips since this time.  In epoch seconds.
     :param pagination_key: Key of the page to get, from the previous response.
+    :param accept_language: Optional Accept-Language header override.
     """
-    page = await _request_clip_page(blink, time, pagination_key)
+    page = await _request_clip_page(
+        blink, time, pagination_key, accept_language=accept_language
+    )
     for _ in range(MAX_EMPTY_PAGES):
         if (
             page is None
@@ -424,20 +428,24 @@ async def request_clips(blink, time=None, pagination_key=None):
         ):
             break
         pagination_key = page["pagination_key"]
-        page = await _request_clip_page(blink, time, pagination_key)
+        page = await _request_clip_page(
+            blink, time, pagination_key, accept_language=accept_language
+        )
     return page
 
 
-async def _request_clip_page(blink, time, pagination_key):
+async def _request_clip_page(blink, time, pagination_key, accept_language=None):
     """Request one page of the media list. Keep only the entries with a video."""
-    page = await _request_media_page(blink, time, pagination_key)
+    page = await _request_media_page(
+        blink, time, pagination_key, accept_language=accept_language
+    )
     if page is None:
         return None
     clips = [entry for entry in page["media"] if entry.get("media")]
     return {"media": clips, "pagination_key": page.get("pagination_key")}
 
 
-async def _request_media_page(blink, time, pagination_key):
+async def _request_media_page(blink, time, pagination_key, accept_language=None):
     """Request one page of the media list."""
     query = {"start_time": get_time(time)}
     if pagination_key:
@@ -446,7 +454,10 @@ async def _request_media_page(blink, time, pagination_key):
         f"{blink.urls.base_url}/api/v4/accounts/{blink.account_id}"
         f"/media?{urlencode(query)}"
     )
-    response = await http_post(blink, url)
+    headers = None
+    if accept_language:
+        headers = {**(blink.auth.header or {}), "Accept-Language": accept_language}
+    response = await http_post(blink, url, headers=headers)
     if not isinstance(response, dict) or not isinstance(response.get("media"), list):
         return None
     for entry in response["media"]:
@@ -834,6 +845,7 @@ async def http_get(
     :param stream: Stream response? True/FALSE
     :param json: Return json response? TRUE/False
     :param is_retry: Is this part of a re-auth attempt?
+    :param timeout: Request timeout, passed on to Auth.query
     """
     _LOGGER.debug("Making GET request to %s", url)
     return await blink.auth.query(
@@ -843,10 +855,13 @@ async def http_get(
         stream=stream,
         json_resp=json,
         is_retry=is_retry,
+        timeout=timeout,
     )
 
 
-async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TIMEOUT):
+async def http_post(
+    blink, url, is_retry=False, data=None, json=True, timeout=TIMEOUT, headers=None
+):
     """
     Perform an http post request.
 
@@ -854,15 +869,18 @@ async def http_post(blink, url, is_retry=False, data=None, json=True, timeout=TI
     :param is_retry: Is this part of a re-auth attempt?
     :param data: str body for post request
     :param json: Return json response? TRUE/False
+    :param headers: Optional request headers (defaults to blink.auth.header)
+    :param timeout: Request timeout, passed on to Auth.query
     """
     _LOGGER.debug("Making POST request to %s", url)
     return await blink.auth.query(
         url=url,
-        headers=blink.auth.header,
+        headers=blink.auth.header if headers is None else headers,
         reqtype="post",
         is_retry=is_retry,
         json_resp=json,
         data=data,
+        timeout=timeout,
     )
 
 
@@ -1036,8 +1054,17 @@ async def oauth_authorize_request(auth, hardware_id, code_challenge):
     response = await auth.session.get(
         OAUTH_AUTHORIZE_URL, params=params, headers=headers
     )
+    try:
+        return response.status == 200
+    finally:
+        _release_response(response)
 
-    return response.status == 200
+
+def _release_response(response):
+    """Release an aiohttp ClientResponse if present."""
+    release = getattr(response, "release", None)
+    if callable(release):
+        release()
 
 
 async def oauth_get_signin_page(auth):
@@ -1058,11 +1085,13 @@ async def oauth_get_signin_page(auth):
     }
 
     response = await auth.session.get(OAUTH_SIGNIN_URL, headers=headers)
+    try:
+        if response.status != 200:
+            return None
 
-    if response.status != 200:
-        return None
-
-    html = await response.text()
+        html = await response.text()
+    finally:
+        _release_response(response)
 
     # Extract CSRF token from oauth-args script tag
     try:
@@ -1107,39 +1136,41 @@ async def oauth_signin(auth, email, password, csrf_token):
     response = await auth.session.post(
         OAUTH_SIGNIN_URL, headers=headers, data=data, allow_redirects=False
     )
+    try:
+        response_text = ""
 
-    response_text = ""
-
-    if response.status == 412:
-        # 2FA required
-        return "2FA_REQUIRED"
-
-    if response.status == 202:
-        response_text = await response.text()
-        try:
-            response_json = json.loads(response_text)
-        except json.JSONDecodeError:
-            response_json = {}
-
-        if (
-            response_json.get("tsv_state")
-            or response_json.get("tsv_methods")
-            or response_json.get("next_time_in_secs")
-        ):
-            # 2FA required (new response format with 202 status code)
+        if response.status == 412:
+            # 2FA required
             return "2FA_REQUIRED"
 
-    elif response.status in [301, 302, 303, 307, 308]:
-        # Success without 2FA
-        return "SUCCESS"
+        if response.status == 202:
+            response_text = await response.text()
+            try:
+                response_json = json.loads(response_text)
+            except json.JSONDecodeError:
+                response_json = {}
 
-    _LOGGER.error(
-        "OAuth signin failed: status=%s body=%s",
-        response.status,
-        response_text[:800],
-    )
+            if (
+                response_json.get("tsv_state")
+                or response_json.get("tsv_methods")
+                or response_json.get("next_time_in_secs")
+            ):
+                # 2FA required (new response format with 202 status code)
+                return "2FA_REQUIRED"
 
-    return None
+        elif response.status in [301, 302, 303, 307, 308]:
+            # Success without 2FA
+            return "SUCCESS"
+
+        _LOGGER.error(
+            "OAuth signin failed: status=%s body=%s",
+            response.status,
+            response_text[:800],
+        )
+
+        return None
+    finally:
+        _release_response(response)
 
 
 async def oauth_verify_2fa(auth, csrf_token, twofa_code):
@@ -1170,15 +1201,17 @@ async def oauth_verify_2fa(auth, csrf_token, twofa_code):
     }
 
     response = await auth.session.post(OAUTH_2FA_VERIFY_URL, headers=headers, data=data)
+    try:
+        if response.status == 201:
+            try:
+                result = await response.json()
+                return result.get("status") == "auth-completed"
+            except Exception as error:
+                _LOGGER.error("Failed to parse 2FA response: %s", error)
 
-    if response.status == 201:
-        try:
-            result = await response.json()
-            return result.get("status") == "auth-completed"
-        except Exception as error:
-            _LOGGER.error("Failed to parse 2FA response: %s", error)
-
-    return False
+        return False
+    finally:
+        _release_response(response)
 
 
 async def oauth_get_authorization_code(auth):
@@ -1201,18 +1234,20 @@ async def oauth_get_authorization_code(auth):
     response = await auth.session.get(
         OAUTH_AUTHORIZE_URL, headers=headers, allow_redirects=False
     )
+    try:
+        if response.status in [301, 302, 303, 307, 308]:
+            location = response.headers.get("Location", "")
 
-    if response.status in [301, 302, 303, 307, 308]:
-        location = response.headers.get("Location", "")
+            # Extract code from URL: https://blink.com/.../end?code=XXX&state=YYY
+            parsed = urlparse(location)
+            params = parse_qs(parsed.query)
 
-        # Extract code from URL: https://blink.com/.../end?code=XXX&state=YYY
-        parsed = urlparse(location)
-        params = parse_qs(parsed.query)
+            if "code" in params:
+                return params["code"][0]
 
-        if "code" in params:
-            return params["code"][0]
-
-    return None
+        return None
+    finally:
+        _release_response(response)
 
 
 async def oauth_exchange_code_for_token(auth, code, code_verifier, hardware_id):
@@ -1249,11 +1284,17 @@ async def oauth_exchange_code_for_token(auth, code, code_verifier, hardware_id):
     response = await auth.session.post(
         OAUTH_TOKEN_URL, headers=headers, data=urlencode(data)
     )
+    try:
+        if response.status == 200:
+            try:
+                return await response.json()
+            except (ContentTypeError, ValueError) as error:
+                _LOGGER.warning("Failed to parse OAuth token JSON: %s", error)
+                return None
 
-    if response.status == 200:
-        return await response.json()
-
-    return None
+        return None
+    finally:
+        _release_response(response)
 
 
 async def oauth_refresh_token(auth, refresh_token, hardware_id):
@@ -1286,9 +1327,15 @@ async def oauth_refresh_token(auth, refresh_token, hardware_id):
     response = await auth.session.post(
         OAUTH_TOKEN_URL, headers=headers, data=urlencode(data)
     )
+    try:
+        if response.status == 200:
+            try:
+                return await response.json()
+            except (ContentTypeError, ValueError) as error:
+                _LOGGER.warning("Failed to parse OAuth refresh JSON: %s", error)
+                return None
 
-    if response.status == 200:
-        return await response.json()
-
-    _LOGGER.error("OAuth token refresh failed with status %s", response.status)
-    return None
+        _LOGGER.error("OAuth token refresh failed with status %s", response.status)
+        return None
+    finally:
+        _release_response(response)

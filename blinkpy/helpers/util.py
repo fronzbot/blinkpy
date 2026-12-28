@@ -1,13 +1,13 @@
 """Useful functions for blinkpy."""
 
 import json
+import os
 import random
 import logging
 import time
 import secrets
 import re
 from asyncio import sleep
-from calendar import timegm
 from collections.abc import MutableMapping
 from datetime import datetime, timezone
 from functools import wraps
@@ -33,9 +33,23 @@ async def json_load(file_name):
     return None
 
 
+def _private_opener(path, flags):
+    """Open a file that only its owner can read or write."""
+    file_descriptor = os.open(path, flags, 0o600)
+    if hasattr(os, "fchmod"):
+        # Also tighten a file that already existed with wider permissions.
+        os.fchmod(file_descriptor, 0o600)
+    return file_descriptor
+
+
 async def json_save(data, file_name):
-    """Save data to file location."""
-    async with aiofiles.open(file_name, "w") as json_file:
+    """
+    Save data to file location.
+
+    The file holds login credentials and tokens, so it is created
+    readable and writable by its owner only.
+    """
+    async with aiofiles.open(file_name, "w", opener=_private_opener) as json_file:
         await json_file.write(json.dumps(data, indent=4))
 
 
@@ -61,10 +75,12 @@ def time_to_seconds(timestamp):
     """Convert TIMESTAMP_FORMAT time to seconds."""
     try:
         dtime = dateutil.parser.isoparse(timestamp)
-    except ValueError:
+    except (ValueError, TypeError):
         _LOGGER.error("Incorrect timestamp format for conversion: %s.", timestamp)
         return False
-    return timegm(dtime.timetuple())
+    if dtime.tzinfo is None:
+        dtime = dtime.replace(tzinfo=timezone.utc)
+    return int(dtime.timestamp())
 
 
 def get_time(time_to_convert=None):
@@ -182,8 +198,9 @@ class Throttle:
             if force or last_call_delta > self.throttle_time:
                 self.last_call = now
             else:
-                self.last_call = now + last_call_delta
-                await sleep(self.throttle_time - last_call_delta)
+                wait_time = max(0, self.throttle_time - last_call_delta)
+                self.last_call = now + wait_time
+                await sleep(wait_time)
 
             return await method(*args, **kwargs)
 

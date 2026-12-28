@@ -92,6 +92,8 @@ class BlinkSyncModule:
     @property
     def online(self):
         """Return boolean system online status."""
+        if isinstance(self.status, bool):
+            return self.status
         try:
             return ONLINE[self.status]
         except KeyError:
@@ -225,9 +227,8 @@ class BlinkSyncModule:
                 name = camera_config["name"]
                 self.motion[name] = False
                 unique_info = self.get_unique_info(name)
-                if blink_camera_type in type_map:
-                    camera_type = type_map[blink_camera_type]
-                self.cameras[name] = camera_type(self)
+                camera_cls = type_map.get(blink_camera_type, camera_type)
+                self.cameras[name] = camera_cls(self)
                 camera_info = await self.get_camera_info(
                     camera_config["id"], unique_info=unique_info
                 )
@@ -336,9 +337,13 @@ class BlinkSyncModule:
             # Initialize the list if doesn't exist yet.
             if camera not in self.last_records:
                 self.last_records[camera] = []
-            # Hang on to the last record if there is one.
+            # Hang on to the newest record if there is one. The list keeps
+            # the response order, so the last entry is not always the newest.
             if len(self.last_records[camera]) > 0:
-                last_record[camera] = self.last_records[camera][-1]
+                last_record[camera] = max(
+                    self.last_records[camera],
+                    key=lambda record: time_to_seconds(record["time"]),
+                )
             # Reset in preparation for processing new entries.
             self.last_records[camera] = []
             self.motion[camera] = False
@@ -366,9 +371,9 @@ class BlinkSyncModule:
                 if clip_key not in seen_clips and self.is_new_cloud_video(
                     entry, since=cutoff
                 ):
-                    self.motion[name] = True and self.arm
                     record = {"clip": clip_url, "time": timestamp}
                     self.last_records[name].append(record)
+                    self.motion[name] = True and self.arm
             except KeyError:
                 last_refresh = datetime.datetime.fromtimestamp(self.blink.last_refresh)
                 _LOGGER.debug(
@@ -555,6 +560,87 @@ class BlinkSyncModule:
 
         self._local_storage_status = status
         return status
+
+    async def delete_all_local_storage(self):
+        """Delete all clips stored in the sync module's local storage.
+
+        :returns: The API response dict, or ``None`` if local storage is
+            inactive or the request fails.
+        """
+        if not self.local_storage:
+            return None
+
+        response = await api.request_local_storage_delete_all(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["manifest"].clear()
+        self._local_storage["manifest_stale"] = True
+        self._local_storage["last_manifest_id"] = None
+        return response
+
+    async def format_local_storage(self):
+        """Format the USB drive attached to the sync module.
+
+        :returns: The API response dict, or ``None`` if the sync module is
+            uninitialized or incompatible with local storage, or the request
+            fails.
+        """
+        if not self.sync_id or not self._local_storage["compatible"]:
+            return None
+
+        response = await api.request_local_storage_format(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["manifest"].clear()
+        self._local_storage["manifest_stale"] = True
+        self._local_storage["last_manifest_id"] = None
+        self._local_storage_status = {}
+        return response
+
+    async def eject_local_storage(self):
+        """Safely eject the USB drive attached to the sync module.
+
+        :returns: The API response dict, or ``None`` if local storage is
+            inactive or the request fails.
+        """
+        if not self.local_storage:
+            return None
+
+        response = await api.request_local_storage_eject(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["status"] = False
+        self._local_storage["manifest_stale"] = True
+        return response
+
+    async def mount_local_storage(self):
+        """Mount the USB drive attached to the sync module.
+
+        :returns: The API response dict, or ``None`` if the sync module is
+            uninitialized or incompatible with local storage, or the request
+            fails.
+        """
+        if not self.sync_id or not self._local_storage["compatible"]:
+            return None
+
+        response = await api.request_local_storage_mount(
+            self.blink, self.network_id, self.sync_id
+        )
+        if not response:
+            return None
+
+        self._local_storage["status"] = True
+        self._local_storage["manifest_stale"] = True
+        return response
 
     async def poll_local_storage_manifest(
         self, manifest_request_id=None, max_retries=4
@@ -798,7 +884,8 @@ class LocalStorageMediaItem:
             return None
         url = blink.urls.base_url + self.url()
         response = await api.http_post(blink, url)
-        await api.wait_for_command(blink, response)
+        if not await api.wait_for_command(blink, response):
+            return None
         return response
 
     async def delete_video(self, blink, max_retries=4) -> bool:
@@ -810,7 +897,7 @@ class LocalStorageMediaItem:
             delete = await api.http_post(
                 blink, delete_url, json=False
             )  # Delete the video
-            if delete.status == 200:
+            if delete and delete.status == 200:
                 return True
             seconds = backoff_seconds(retry=retry, default_time=3)
             _LOGGER.debug("[retry=%d] Retrying in %d seconds", retry + 1, seconds)
@@ -822,7 +909,7 @@ class LocalStorageMediaItem:
         for retry in range(max_retries):
             url = blink.urls.base_url + self.url()
             video = await api.http_get(blink, url, json=False)
-            if video.status == 200:
+            if video and video.status == 200:
                 async with aiofiles.open(file_name, "wb") as vidfile:
                     await vidfile.write(await video.read())  # download the video
                     return True
@@ -839,9 +926,9 @@ class LocalStorageMediaItem:
         Initiate upload of media item from the sync module to
         Blink cloud servers then download to local filesystem and delete from sync.
         """
-        if await self.prepare_download(blink):
-            if await self.download_video(blink, file_name):
-                if await self.delete_video(blink):
+        if await self.prepare_download(blink, max_retries=max_retries):
+            if await self.download_video(blink, file_name, max_retries=max_retries):
+                if await self.delete_video(blink, max_retries=max_retries):
                     return True
         return False
 
@@ -864,11 +951,13 @@ class LocalStorageMediaItem:
 
     def __eq__(self, other):
         """Check equality."""
-        return self.cmp_key() == other.cmp_key()
+        if not isinstance(other, LocalStorageMediaItem):
+            return NotImplemented
+        return self._id == other._id
 
     def __lt__(self, other):
         """Check less than."""
-        return self.cmp_key() < other.cmp_key()
+        return (self._created_at, self._id) < (other._created_at, other._id)
 
     def __hash__(self):
         """Return unique hash value."""

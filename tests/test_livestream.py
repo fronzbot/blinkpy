@@ -1101,3 +1101,86 @@ class TestBlinkLiveStream(IsolatedAsyncioTestCase):
         """Test join availability fields are preserved."""
         self.assertTrue(self.livestream.info.join_available)
         self.assertEqual(self.livestream.info.join_state, "available")
+
+    async def test_recv_handles_client_write_error(self, mock_resp):
+        """Test recv isolates failing clients without dropping other clients."""
+        payload = b"\x47\x00\x01\x02"
+        header = (
+            bytes([0x00]) + (1).to_bytes(4, "big") + len(payload).to_bytes(4, "big")
+        )
+        self.livestream.target_reader = asyncio.StreamReader()
+        self.livestream.target_reader.feed_data(header + payload)
+        self.livestream.target_reader.feed_eof()
+        self.livestream.target_writer = mock.Mock()
+
+        bad_writer = mock.Mock()
+        bad_writer.is_closing.return_value = False
+        bad_writer.drain = mock.AsyncMock(side_effect=ConnectionResetError)
+
+        good_writer = mock.Mock()
+        good_writer.is_closing.return_value = False
+        good_writer.drain = mock.AsyncMock()
+
+        self.livestream.clients = [bad_writer, good_writer]
+        await self.livestream.recv()
+
+        good_writer.write.assert_called_once_with(payload)
+        good_writer.drain.assert_awaited_once()
+        bad_writer.close.assert_called_once()
+        self.assertEqual(self.livestream.clients, [good_writer])
+
+    @mock.patch("blinkpy.api.request_command_done")
+    @mock.patch("blinkpy.api.request_command_status")
+    async def test_poll_continues_on_none_response(
+        self, mock_status, mock_done, mock_resp
+    ):
+        """Test poll continues when request_command_status returns None."""
+        self.livestream.target_reader = asyncio.StreamReader()
+        self.livestream.polling_interval = 0
+
+        calls = 0
+
+        async def status_side_effect(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return None
+            self.livestream.target_reader.feed_eof()
+            return self.command_status_response
+
+        mock_status.side_effect = status_side_effect
+        await self.livestream.poll()
+        self.assertEqual(mock_status.await_count, 2)
+        mock_done.assert_awaited_once()
+
+    async def test_iter_mpegts_handles_ssl_and_oserror(self, mock_resp):
+        """Test iter_mpegts exits cleanly on SSLError or OSError."""
+        self.livestream.target_reader = mock.Mock()
+        self.livestream.target_reader.at_eof.return_value = False
+        self.livestream.target_writer = None
+        with (
+            mock.patch.object(self.livestream, "auth", new_callable=mock.AsyncMock),
+            mock.patch.object(self.livestream, "send", new_callable=mock.AsyncMock),
+            mock.patch.object(self.livestream, "poll", new_callable=mock.AsyncMock),
+            mock.patch.object(
+                self.livestream,
+                "_read_packet",
+                new_callable=mock.AsyncMock,
+                side_effect=OSError("reset"),
+            ),
+            mock.patch("blinkpy.api.request_command_done", new_callable=mock.AsyncMock),
+        ):
+            chunks = [c async for c in self.livestream.iter_mpegts()]
+        self.assertEqual(chunks, [])
+
+    @mock.patch("blinkpy.api.request_command_done", new_callable=mock.AsyncMock)
+    @mock.patch("blinkpy.api.request_command_status", new_callable=mock.AsyncMock)
+    async def test_poll_and_done_skip_when_command_id_is_none(
+        self, mock_status, mock_done, mock_resp
+    ):
+        """Test poll and _mark_command_done skip API calls when command_id is None."""
+        self.livestream.command_id = None
+        await self.livestream.poll()
+        await self.livestream._mark_command_done()
+        mock_status.assert_not_awaited()
+        mock_done.assert_not_awaited()

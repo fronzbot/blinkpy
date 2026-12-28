@@ -628,6 +628,19 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
         for element in result["1234"]:
             self.assertTrue(element in expected["1234"])
 
+    @mock.patch("blinkpy.api.request_camera_usage")
+    async def test_setup_camera_list_mini_only_on_sync_network(self, mock_usage):
+        """Test setup_camera_list handles sync network with only mini cameras."""
+        self.blink.network_ids = ["1234"]
+        self.blink.homescreen = {
+            "owls": [{"name": "mini1", "network_id": 1234, "id": 999}]
+        }
+        mock_usage.return_value = {"networks": []}
+        result = await self.blink.setup_camera_list()
+        self.assertEqual(
+            result, {"1234": [{"name": "mini1", "id": "1234", "type": "mini"}]}
+        )
+
     @mock.patch("blinkpy.blinkpy.Blink.get_homescreen")
     @mock.patch("blinkpy.auth.Auth.startup")
     @mock.patch("blinkpy.blinkpy.Blink.setup_urls")
@@ -649,6 +662,16 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
         mock_homescreen.side_effect = [LoginError, TokenRefreshFailed]
         self.assertFalse(await self.blink.start())
         self.assertFalse(await self.blink.start())
+
+    @mock.patch("blinkpy.blinkpy.Blink.get_homescreen")
+    @mock.patch("blinkpy.blinkpy.Blink.setup_post_verify", return_value=False)
+    async def test_refresh_returns_false_when_setup_post_verify_fails(
+        self, mock_setup_post_verify, mock_homescreen
+    ):
+        """Test refresh returns False when setup_post_verify fails."""
+        self.blink.available = False
+        self.assertFalse(await self.blink.refresh(force=True))
+        mock_homescreen.assert_not_called()
 
     @mock.patch("blinkpy.api.request_homescreen")
     @mock.patch("blinkpy.auth.Auth.startup")
@@ -674,6 +697,14 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
         """Test save function."""
         await self.blink.save("blah")
         self.assertEqual(mock_util.call_count, 1)
+
+    @mock.patch("blinkpy.blinkpy.util.json_save")
+    async def test_save_without_password(self, mock_util):
+        """Test save leaves the password out when save_password is off."""
+        self.blink.auth.data["password"] = "deadbeef"
+        self.blink.auth.save_password = False
+        await self.blink.save("blah")
+        self.assertNotIn("password", mock_util.call_args.args[0])
 
 
 class MockSync:

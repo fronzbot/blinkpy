@@ -666,6 +666,9 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         mock_resp.return_value = mresp.MockResponse({"status": 400}, 400)
         self.assertFalse(await item.delete_video(blink, 1))
 
+        mock_resp.return_value = None
+        self.assertFalse(await item.delete_video(blink, 1))
+
     async def test_download_video(self, mock_resp):
         """Test item download."""
         blink: Blink = Blink(motion_interval=0, session=mock.AsyncMock())
@@ -690,6 +693,9 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
             self.assertTrue(await item.download_video(blink, "filename.mp4"))
 
             mock_resp.return_value = mresp.MockResponse({"status": 400}, 400)
+            self.assertFalse(await item.download_video(blink, "filename.mp4", 1))
+
+            mock_resp.return_value = None
             self.assertFalse(await item.download_video(blink, "filename.mp4", 1))
 
     @mock.patch("blinkpy.sync_module.LocalStorageMediaItem.download_video")
@@ -721,3 +727,266 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         mock_del.return_value = mock.AsyncMock()
         mock_dl.return_value = False
         self.assertFalse(await item.download_video_delete(self.blink, "filename.mp4"))
+
+    async def test_update_cameras_resets_camera_type(self, mock_resp):
+        """Test update_cameras does not leak mini/doorbell type to later cameras."""
+        camera_list = [
+            {"name": "mini_cam", "id": "1", "type": "mini"},
+            {"name": "std_cam", "id": "2", "type": "xt2"},
+        ]
+        sync = BlinkSyncModule(self.blink, "test", "5678", camera_list)
+        with (
+            mock.patch.object(
+                sync, "get_camera_info", new_callable=mock.AsyncMock, return_value={}
+            ),
+            mock.patch.object(sync, "get_unique_info", return_value=None),
+        ):
+            self.assertTrue(await sync.update_cameras())
+        self.assertEqual(type(sync.cameras["mini_cam"]).__name__, "BlinkCameraMini")
+        self.assertEqual(type(sync.cameras["std_cam"]).__name__, "BlinkCamera")
+
+    def test_local_storage_media_item_eq_hash_same_timestamp(self, mock_resp):
+        """Test items with different IDs and identical timestamps are not equal."""
+        ts = "2026-12-24T10:00:00+00:00"
+        item_a = LocalStorageMediaItem("100", "Cam1", ts, 10, "m1", "url")
+        item_b = LocalStorageMediaItem("101", "Cam2", ts, 10, "m1", "url")
+        self.assertNotEqual(item_a, item_b)
+        self.assertNotEqual(hash(item_a), hash(item_b))
+        self.assertTrue(item_a < item_b)
+
+    async def test_check_new_videos_unknown_camera_does_not_set_motion(self, mock_resp):
+        """Test check_new_videos does not set motion for an unknown camera."""
+        self.blink.last_refresh = 1000
+        sync = self.blink.sync["test"]
+        sync.network_info = {"network": {"armed": True}}
+        sync._seen_cloud_clips = set()
+        with mock.patch(
+            "blinkpy.api.request_clips",
+            new_callable=mock.AsyncMock,
+            return_value={
+                "media": [
+                    {
+                        "id": 99,
+                        "device_name": "OtherSyncCam",
+                        "media": "/clip.mp4",
+                        "created_at": "2026-12-24T10:00:00+00:00",
+                    }
+                ]
+            },
+        ):
+            await sync.check_new_videos()
+        self.assertNotIn("OtherSyncCam", sync.motion)
+
+    async def test_delete_all_local_storage_success(self, mock_resp):
+        """Test delete_all_local_storage clears manifest and returns response."""
+        sync = self.blink.sync["test"]
+        sync.sync_id = "1234"
+        sync._local_storage["status"] = True
+        sync._local_storage["manifest_stale"] = False
+        sync._local_storage["last_manifest_id"] = "m1"
+        sync._local_storage["manifest"].add(
+            LocalStorageMediaItem(
+                "100", "Cam1", "2026-12-24T10:00:00+00:00", 10, "m1", "url"
+            )
+        )
+        expected = {"id": 42, "state": "complete"}
+        with mock.patch(
+            "blinkpy.api.request_local_storage_delete_all",
+            new_callable=mock.AsyncMock,
+            return_value=expected,
+        ) as mock_api:
+            result = await sync.delete_all_local_storage()
+
+        self.assertEqual(result, expected)
+        mock_api.assert_awaited_once_with(self.blink, "1234", "1234")
+        self.assertEqual(len(sync._local_storage["manifest"]), 0)
+        self.assertTrue(sync._local_storage["manifest_stale"])
+        self.assertIsNone(sync._local_storage["last_manifest_id"])
+
+    async def test_delete_all_local_storage_inactive_and_failure(self, mock_resp):
+        """Test delete_all_local_storage guards and API None failure."""
+        sync = self.blink.sync["test"]
+        sync.sync_id = "1234"
+        with mock.patch(
+            "blinkpy.api.request_local_storage_delete_all",
+            new_callable=mock.AsyncMock,
+        ) as mock_api:
+            self.assertIsNone(await sync.delete_all_local_storage())
+            mock_api.assert_not_awaited()
+
+        sync._local_storage["status"] = True
+        sync._local_storage["manifest_stale"] = False
+        sync._local_storage["last_manifest_id"] = "m1"
+        sync._local_storage["manifest"].add(
+            LocalStorageMediaItem(
+                "100", "Cam1", "2026-12-24T10:00:00+00:00", 10, "m1", "url"
+            )
+        )
+        with mock.patch(
+            "blinkpy.api.request_local_storage_delete_all",
+            new_callable=mock.AsyncMock,
+            return_value=None,
+        ):
+            self.assertIsNone(await sync.delete_all_local_storage())
+
+        self.assertEqual(len(sync._local_storage["manifest"]), 1)
+        self.assertFalse(sync._local_storage["manifest_stale"])
+        self.assertEqual(sync._local_storage["last_manifest_id"], "m1")
+
+    async def test_format_local_storage_success(self, mock_resp):
+        """Test format_local_storage resets manifest/status even when unmounted."""
+        sync = self.blink.sync["test"]
+        sync.sync_id = "1234"
+        sync._local_storage["compatible"] = True
+        sync._local_storage["status"] = False
+        sync._local_storage["manifest_stale"] = False
+        sync._local_storage["last_manifest_id"] = "m1"
+        sync._local_storage["manifest"].add(
+            LocalStorageMediaItem(
+                "100", "Cam1", "2026-12-24T10:00:00+00:00", 10, "m1", "url"
+            )
+        )
+        sync._local_storage_status = {"usb_storage_used": 80}
+        expected = {"id": 43, "state": "complete"}
+        with mock.patch(
+            "blinkpy.api.request_local_storage_format",
+            new_callable=mock.AsyncMock,
+            return_value=expected,
+        ) as mock_api:
+            result = await sync.format_local_storage()
+
+        self.assertEqual(result, expected)
+        mock_api.assert_awaited_once_with(self.blink, "1234", "1234")
+        self.assertEqual(len(sync._local_storage["manifest"]), 0)
+        self.assertTrue(sync._local_storage["manifest_stale"])
+        self.assertIsNone(sync._local_storage["last_manifest_id"])
+        self.assertEqual(sync._local_storage_status, {})
+
+    async def test_format_local_storage_guards_and_failure(self, mock_resp):
+        """Test format_local_storage guards and API None failure."""
+        sync = self.blink.sync["test"]
+        with mock.patch(
+            "blinkpy.api.request_local_storage_format",
+            new_callable=mock.AsyncMock,
+        ) as mock_api:
+            # Missing sync_id and compatible=False
+            self.assertIsNone(await sync.format_local_storage())
+            # sync_id set but compatible=False
+            sync.sync_id = "1234"
+            self.assertIsNone(await sync.format_local_storage())
+            # compatible=True but sync_id=None
+            sync.sync_id = None
+            sync._local_storage["compatible"] = True
+            self.assertIsNone(await sync.format_local_storage())
+            mock_api.assert_not_awaited()
+
+        sync.sync_id = "1234"
+        sync._local_storage["manifest_stale"] = False
+        sync._local_storage["last_manifest_id"] = "m1"
+        sync._local_storage["manifest"].add(
+            LocalStorageMediaItem(
+                "100", "Cam1", "2026-12-24T10:00:00+00:00", 10, "m1", "url"
+            )
+        )
+        sync._local_storage_status = {"usb_storage_used": 80}
+        with mock.patch(
+            "blinkpy.api.request_local_storage_format",
+            new_callable=mock.AsyncMock,
+            return_value=None,
+        ):
+            self.assertIsNone(await sync.format_local_storage())
+
+        self.assertEqual(len(sync._local_storage["manifest"]), 1)
+        self.assertFalse(sync._local_storage["manifest_stale"])
+        self.assertEqual(sync._local_storage["last_manifest_id"], "m1")
+        self.assertEqual(sync._local_storage_status, {"usb_storage_used": 80})
+
+    async def test_eject_local_storage_success(self, mock_resp):
+        """Test eject_local_storage marks status False and manifest stale."""
+        sync = self.blink.sync["test"]
+        sync.sync_id = "1234"
+        sync._local_storage["status"] = True
+        sync._local_storage["manifest_stale"] = False
+        expected = {"id": 44, "state": "complete"}
+        with mock.patch(
+            "blinkpy.api.request_local_storage_eject",
+            new_callable=mock.AsyncMock,
+            return_value=expected,
+        ) as mock_api:
+            result = await sync.eject_local_storage()
+
+        self.assertEqual(result, expected)
+        mock_api.assert_awaited_once_with(self.blink, "1234", "1234")
+        self.assertFalse(sync._local_storage["status"])
+        self.assertTrue(sync._local_storage["manifest_stale"])
+
+    async def test_eject_local_storage_inactive_and_failure(self, mock_resp):
+        """Test eject_local_storage guards and API None failure."""
+        sync = self.blink.sync["test"]
+        sync.sync_id = "1234"
+        with mock.patch(
+            "blinkpy.api.request_local_storage_eject",
+            new_callable=mock.AsyncMock,
+        ) as mock_api:
+            self.assertIsNone(await sync.eject_local_storage())
+            mock_api.assert_not_awaited()
+
+        sync._local_storage["status"] = True
+        sync._local_storage["manifest_stale"] = False
+        with mock.patch(
+            "blinkpy.api.request_local_storage_eject",
+            new_callable=mock.AsyncMock,
+            return_value=None,
+        ):
+            self.assertIsNone(await sync.eject_local_storage())
+
+        self.assertTrue(sync._local_storage["status"])
+        self.assertFalse(sync._local_storage["manifest_stale"])
+
+    async def test_mount_local_storage_success(self, mock_resp):
+        """Test mount_local_storage marks status True and manifest stale."""
+        sync = self.blink.sync["test"]
+        sync.sync_id = "1234"
+        sync._local_storage["compatible"] = True
+        sync._local_storage["status"] = False
+        sync._local_storage["manifest_stale"] = False
+        expected = {"id": 45, "state": "complete"}
+        with mock.patch(
+            "blinkpy.api.request_local_storage_mount",
+            new_callable=mock.AsyncMock,
+            return_value=expected,
+        ) as mock_api:
+            result = await sync.mount_local_storage()
+
+        self.assertEqual(result, expected)
+        mock_api.assert_awaited_once_with(self.blink, "1234", "1234")
+        self.assertTrue(sync._local_storage["status"])
+        self.assertTrue(sync._local_storage["manifest_stale"])
+
+    async def test_mount_local_storage_guards_and_failure(self, mock_resp):
+        """Test mount_local_storage incompatible/sync_id guards and API None failure."""
+        sync = self.blink.sync["test"]
+        with mock.patch(
+            "blinkpy.api.request_local_storage_mount",
+            new_callable=mock.AsyncMock,
+        ) as mock_api:
+            self.assertIsNone(await sync.mount_local_storage())
+            sync.sync_id = "1234"
+            self.assertIsNone(await sync.mount_local_storage())
+            sync.sync_id = None
+            sync._local_storage["compatible"] = True
+            self.assertIsNone(await sync.mount_local_storage())
+            mock_api.assert_not_awaited()
+
+        sync.sync_id = "1234"
+        sync._local_storage["status"] = False
+        sync._local_storage["manifest_stale"] = False
+        with mock.patch(
+            "blinkpy.api.request_local_storage_mount",
+            new_callable=mock.AsyncMock,
+            return_value=None,
+        ):
+            self.assertIsNone(await sync.mount_local_storage())
+
+        self.assertFalse(sync._local_storage["status"])
+        self.assertFalse(sync._local_storage["manifest_stale"])
