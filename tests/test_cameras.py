@@ -273,3 +273,67 @@ class TestBlinkCameraSetup(IsolatedAsyncioTestCase):
         self.assertEqual(
             self.camera.thumbnail, f"https://rest-test.immedia-semi.com{thumb_return}"
         )
+
+    async def test_failed_thumbnail_download_is_retried(self, mock_resp):
+        """Test that a failed thumbnail download is retried on the next update."""
+        new_config = {**CONFIG, "thumbnail": CONFIG["thumbnail"] + 60}
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({}, 200, raw_data=b"old"),
+            {"temp": 71},
+            mresp.MockResponse({}, 500),
+            {"temp": 71},
+            mresp.MockResponse({}, 200, raw_data=b"new"),
+            {"temp": 71},
+        ]
+        await self.camera.update(CONFIG, expire_clips=False)
+        self.assertEqual(self.camera.image_from_cache, b"old")
+
+        await self.camera.update(new_config, expire_clips=False)
+        self.assertEqual(self.camera.image_from_cache, b"old")
+
+        await self.camera.update(new_config, expire_clips=False)
+        self.assertEqual(self.camera.image_from_cache, b"new")
+
+        # Nothing left to download once the cache is up to date
+        await self.camera.update(new_config, expire_clips=False)
+        self.assertEqual(self.camera.image_from_cache, b"new")
+        self.assertEqual(mock_resp.call_count, 7)
+
+    async def test_thumbnail_announced_after_download(self, mock_resp):
+        """Test that the new thumbnail url is not visible before its image."""
+        new_config = {**CONFIG, "thumbnail": CONFIG["thumbnail"] + 60}
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({}, 200, raw_data=b"old"),
+        ]
+        await self.camera.update(CONFIG, expire_clips=False)
+        old_thumbnail = self.camera.thumbnail
+        during_download = []
+
+        async def read():
+            during_download.append(self.camera.thumbnail)
+            return b"new"
+
+        response = mresp.MockResponse({}, 200)
+        response.read = read
+        mock_resp.side_effect = [{"temp": 71}, response]
+        await self.camera.update(new_config, expire_clips=False)
+        self.assertEqual(during_download, [old_thumbnail])
+        self.assertNotEqual(self.camera.thumbnail, old_thumbnail)
+        self.assertEqual(self.camera.image_from_cache, b"new")
+
+    async def test_snap_picture_updates_cached_image(self, mock_resp):
+        """Test that snapping a picture still refreshes the cached image."""
+        mock_resp.side_effect = [
+            {"temp": 71},
+            mresp.MockResponse({}, 200, raw_data=b"old"),
+        ]
+        await self.camera.update(CONFIG, expire_clips=False)
+        with mock.patch(
+            "blinkpy.api.request_new_image", new_callable=mock.AsyncMock
+        ) as mock_snap:
+            mock_snap.return_value = True
+            mock_resp.side_effect = [mresp.MockResponse({}, 200, raw_data=b"new")]
+            self.assertTrue(await self.camera.snap_picture())
+        self.assertEqual(self.camera.image_from_cache, b"new")
