@@ -745,6 +745,27 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.assertEqual(type(sync.cameras["mini_cam"]).__name__, "BlinkCameraMini")
         self.assertEqual(type(sync.cameras["std_cam"]).__name__, "BlinkCamera")
 
+    async def test_refresh_retries_camera_without_startup_info(self, mock_resp):
+        """Test a camera whose first info request failed is filled by a refresh."""
+        sync = BlinkSyncModule(
+            self.blink, "test", "5678", [{"name": "foo", "id": 10, "type": "default"}]
+        )
+        config = {"name": "foo", "id": 10, "network_id": 5678, "serial": "abc"}
+        with (
+            mock.patch(
+                "blinkpy.api.request_camera_info",
+                new_callable=mock.AsyncMock,
+                side_effect=[None, {"camera": [config]}],
+            ) as mock_info,
+            mock.patch.object(sync, "get_network_info", return_value=True),
+            mock.patch.object(sync, "check_new_videos"),
+        ):
+            self.assertTrue(await sync.update_cameras())
+            self.assertIsNone(sync.cameras["foo"].serial)
+            await sync.refresh()
+        mock_info.assert_awaited_with(self.blink, "5678", "10")
+        self.assertEqual(sync.cameras["foo"].serial, "abc")
+
     def test_local_storage_media_item_eq_hash_same_timestamp(self, mock_resp):
         """Test items with different IDs and identical timestamps are not equal."""
         ts = "2026-12-24T10:00:00+00:00"
