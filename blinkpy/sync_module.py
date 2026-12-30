@@ -248,6 +248,10 @@ class BlinkSyncModule:
                 for device in self.blink.homescreen[type_key]:
                     _LOGGER.debug("checking device %s", device)
                     if device["name"] == name:
+                        # The same name can also be used on another network.
+                        network_id = device.get("network_id", self.network_id)
+                        if str(network_id) != str(self.network_id):
+                            continue
                         _LOGGER.debug("Found unique_info %s", device)
                         return device
         except (TypeError, KeyError):
