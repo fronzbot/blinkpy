@@ -100,6 +100,15 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.blink.homescreen = {"doorbells": [device], "owls": []}
         self.assertEqual(self.blink.sync["test"].get_unique_info("doorbell2"), None)
 
+    def test_get_unique_info_same_name_other_network(self, mock_resp) -> None:
+        """Check that a device with the same name on another network is skipped."""
+        other = {"name": "Front", "id": 3, "network_id": 5678}
+        device = {"name": "Front", "id": 4, "network_id": 1234}
+        self.blink.homescreen = {"doorbells": [], "owls": [other]}
+        self.assertIsNone(self.blink.sync["test"].get_unique_info("Front"))
+        self.blink.homescreen["owls"].append(device)
+        self.assertEqual(self.blink.sync["test"].get_unique_info("Front"), device)
+
     async def test_get_events(self, mock_resp) -> None:
         """Test get events function."""
         mock_resp.return_value = {"event": True}
