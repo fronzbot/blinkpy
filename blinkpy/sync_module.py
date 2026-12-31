@@ -229,6 +229,9 @@ class BlinkSyncModule:
                 unique_info = self.get_unique_info(name)
                 camera_cls = type_map.get(blink_camera_type, camera_type)
                 self.cameras[name] = camera_cls(self)
+                if blink_camera_type not in self.type_key_map:
+                    # Keep the id, so a refresh can retry if this request fails.
+                    self.cameras[name].camera_id = str(camera_config["id"])
                 camera_info = await self.get_camera_info(
                     camera_config["id"], unique_info=unique_info
                 )
