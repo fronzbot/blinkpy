@@ -290,6 +290,47 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         )
 
     @pytest.mark.asyncio
+    async def test_check_new_videos_keeps_newest_after_failed_request(self, mock_resp):
+        """Test a failed clip request does not drop the newest record."""
+        sync_module = self.blink.sync["test"]
+        sync_module.cameras = {"foo": None}
+        sync_module.motion_interval = 1
+        sync_module.blink.last_refresh = 1000
+        newer_clip = {
+            "id": 2,
+            "device_name": "foo",
+            "media": "/foo/newer.mp4",
+            "created_at": "1970-01-01T00:16:30+00:00",
+            "clip_length": 20,
+        }
+        older_clip = {
+            "id": 1,
+            "device_name": "foo",
+            "media": "/foo/older.mp4",
+            "created_at": "1970-01-01T00:16:00+00:00",
+            "clip_length": 20,
+        }
+        newer = {"clip": "/foo/newer.mp4", "time": "1970-01-01T00:16:30+00:00"}
+        older = {"clip": "/foo/older.mp4", "time": "1970-01-01T00:16:00+00:00"}
+
+        # Refresh 1: a new clip.
+        mock_resp.return_value = {"media": [newer_clip]}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.last_records["foo"], [newer])
+
+        # Refresh 2: the request fails, the record must stay.
+        mock_resp.return_value = None
+        self.assertFalse(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.motion, {"foo": False})
+        self.assertEqual(sync_module.last_records["foo"], [newer])
+
+        # Refresh 3: an older clip was uploaded late, the newest record must stay.
+        sync_module.blink.last_refresh = 1010
+        mock_resp.return_value = {"media": [newer_clip, older_clip]}
+        self.assertTrue(await sync_module.check_new_videos())
+        self.assertEqual(sync_module.last_records["foo"], [older, newer])
+
+    @pytest.mark.asyncio
     async def test_check_new_videos_startup_does_not_fire_old_clip(self, mock_resp):
         """Test pre-startup clips in lookback window seed without firing motion."""
         sync_module = self.blink.sync["test"]

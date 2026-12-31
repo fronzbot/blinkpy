@@ -229,6 +229,9 @@ class BlinkSyncModule:
                 unique_info = self.get_unique_info(name)
                 camera_cls = type_map.get(blink_camera_type, camera_type)
                 self.cameras[name] = camera_cls(self)
+                if blink_camera_type not in self.type_key_map:
+                    # Keep the id, so a refresh can retry if this request fails.
+                    self.cameras[name].camera_id = str(camera_config["id"])
                 camera_info = await self.get_camera_info(
                     camera_config["id"], unique_info=unique_info
                 )
@@ -248,6 +251,10 @@ class BlinkSyncModule:
                 for device in self.blink.homescreen[type_key]:
                     _LOGGER.debug("checking device %s", device)
                     if device["name"] == name:
+                        # The same name can also be used on another network.
+                        network_id = device.get("network_id", self.network_id)
+                        if str(network_id) != str(self.network_id):
+                            continue
                         _LOGGER.debug("Found unique_info %s", device)
                         return device
         except (TypeError, KeyError):
@@ -352,6 +359,9 @@ class BlinkSyncModule:
             info = resp["media"]
         except (KeyError, TypeError):
             _LOGGER.warning("Could not check for motion. Response: %s", resp)
+            # Keep the newest records, like a refresh without new clips.
+            for camera, record in last_record.items():
+                self.last_records[camera] = [record]
             return False
 
         cutoff = self.blink.last_refresh if self._seen_cloud_clips is None else interval

@@ -100,6 +100,15 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.blink.homescreen = {"doorbells": [device], "owls": []}
         self.assertEqual(self.blink.sync["test"].get_unique_info("doorbell2"), None)
 
+    def test_get_unique_info_same_name_other_network(self, mock_resp) -> None:
+        """Check that a device with the same name on another network is skipped."""
+        other = {"name": "Front", "id": 3, "network_id": 5678}
+        device = {"name": "Front", "id": 4, "network_id": 1234}
+        self.blink.homescreen = {"doorbells": [], "owls": [other]}
+        self.assertIsNone(self.blink.sync["test"].get_unique_info("Front"))
+        self.blink.homescreen["owls"].append(device)
+        self.assertEqual(self.blink.sync["test"].get_unique_info("Front"), device)
+
     async def test_get_events(self, mock_resp) -> None:
         """Test get events function."""
         mock_resp.return_value = {"event": True}
@@ -744,6 +753,27 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
             self.assertTrue(await sync.update_cameras())
         self.assertEqual(type(sync.cameras["mini_cam"]).__name__, "BlinkCameraMini")
         self.assertEqual(type(sync.cameras["std_cam"]).__name__, "BlinkCamera")
+
+    async def test_refresh_retries_camera_without_startup_info(self, mock_resp):
+        """Test a camera whose first info request failed is filled by a refresh."""
+        sync = BlinkSyncModule(
+            self.blink, "test", "5678", [{"name": "foo", "id": 10, "type": "default"}]
+        )
+        config = {"name": "foo", "id": 10, "network_id": 5678, "serial": "abc"}
+        with (
+            mock.patch(
+                "blinkpy.api.request_camera_info",
+                new_callable=mock.AsyncMock,
+                side_effect=[None, {"camera": [config]}],
+            ) as mock_info,
+            mock.patch.object(sync, "get_network_info", return_value=True),
+            mock.patch.object(sync, "check_new_videos"),
+        ):
+            self.assertTrue(await sync.update_cameras())
+            self.assertIsNone(sync.cameras["foo"].serial)
+            await sync.refresh()
+        mock_info.assert_awaited_with(self.blink, "5678", "10")
+        self.assertEqual(sync.cameras["foo"].serial, "abc")
 
     def test_local_storage_media_item_eq_hash_same_timestamp(self, mock_resp):
         """Test items with different IDs and identical timestamps are not equal."""

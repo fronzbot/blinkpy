@@ -299,6 +299,32 @@ class TestAuth(IsolatedAsyncioTestCase):
         self.assertIn("status 200", output)
         self.assertIn("31 characters", output)
 
+    @mock.patch("blinkpy.auth.Auth.login")
+    async def test_malformed_login_response_is_not_logged(self, mock_login):
+        """Test a malformed login response keeps its tokens out of the log."""
+        # No expires_in, so extract_login_info raises KeyError.
+        mock_login.return_value = {
+            "access_token": "secret-access",
+            "refresh_token": "secret-refresh",
+        }
+        with self.assertLogs("blinkpy.auth", level="ERROR") as logs:
+            with self.assertRaises(TokenRefreshFailed):
+                await self.auth.refresh_tokens()
+        output = "\n".join(logs.output)
+        self.assertNotIn("secret-access", output)
+        self.assertNotIn("secret-refresh", output)
+        self.assertIn("access_token", output)
+        self.assertIn("refresh_token", output)
+
+    @mock.patch("blinkpy.auth.Auth.login")
+    async def test_malformed_login_response_not_a_dict(self, mock_login):
+        """Test a login response that is not a dict is described by type."""
+        mock_login.return_value = None
+        with self.assertLogs("blinkpy.auth", level="ERROR") as logs:
+            with self.assertRaises(TokenRefreshFailed):
+                await self.auth.refresh_tokens()
+        self.assertIn("NoneType", "\n".join(logs.output))
+
     async def test_need_refresh_without_refresh_token(self):
         """Test need_refresh returns False when refresh_token is None."""
         self.auth.refresh_token = None

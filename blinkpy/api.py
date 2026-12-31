@@ -605,7 +605,12 @@ async def request_local_storage_status(blink, network, sync_id):
 
     Returns usage and health information reported by the sync module, such
     as ``usb_storage_used`` (percentage of the USB drive in use),
-    ``usb_storage_full`` and ``sm_backup_enabled``.
+    ``usb_storage_full``, ``sm_backup_enabled`` and ``usb_state``.
+
+    Values seen for ``usb_state`` on live sync modules: ``active`` (drive in
+    use), ``memory_full`` (seen at 98 percent used) and ``unavailable`` (seen
+    on a module reporting 0 percent used).  The list is from observation and
+    may not be complete.
 
     The endpoint is not documented publicly; it was identified by observing
     the Blink app.  Returns ``None`` when the sync module, its firmware or
