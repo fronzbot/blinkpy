@@ -102,6 +102,15 @@ class TestBlinkDoorbell(IsolatedAsyncioTestCase):
         self.assertEqual(doorbell.temperature_calibrated, 70)
         self.assertEqual(doorbell.battery_voltage, 160)
 
+    async def test_lotus_with_same_name_on_another_network(self, mock_resp):
+        """Test that the info is not read from a namesake on another network."""
+        lotus = self.blink.sync["test"]
+        response = self.blink.homescreen["doorbells"][0]
+        other = {**response, "id": 5, "network_id": 7, "enabled": False}
+        self.blink.homescreen = {"doorbells": [other, response]}
+        self.assertEqual(await lotus.get_camera_info(lotus.sync_id), response)
+        self.assertTrue(lotus.status)
+
     def test_lotus_arm_from_network(self, mock_resp):
         """Test that lotus arm state reflects the network armed state."""
         lotus = self.blink.sync["test"]

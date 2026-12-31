@@ -715,7 +715,7 @@ class BlinkOwl(BlinkSyncModule):
         """Retrieve camera information."""
         try:
             for owl in self.blink.homescreen["owls"]:
-                if owl["name"] == self.name:
+                if owl["id"] == self.sync_id:
                     self.status = owl["enabled"]
                     return owl
         except (TypeError, KeyError):
@@ -786,7 +786,7 @@ class BlinkLotus(BlinkSyncModule):
         """Retrieve camera information."""
         try:
             for doorbell in self.blink.homescreen["doorbells"]:
-                if doorbell["name"] == self.name:
+                if doorbell["id"] == self.sync_id:
                     self.status = doorbell["enabled"]
                     return doorbell
         except (TypeError, KeyError):
