@@ -355,6 +355,9 @@ class BlinkSyncModule:
             info = resp["media"]
         except (KeyError, TypeError):
             _LOGGER.warning("Could not check for motion. Response: %s", resp)
+            # Keep the newest records, like a refresh without new clips.
+            for camera, record in last_record.items():
+                self.last_records[camera] = [record]
             return False
 
         cutoff = self.blink.last_refresh if self._seen_cloud_clips is None else interval
