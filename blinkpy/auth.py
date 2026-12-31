@@ -208,7 +208,13 @@ class Auth:
             _LOGGER.error("Login endpoint failed. Try again later.")
             raise TokenRefreshFailed from error
         except (TypeError, KeyError) as error:
-            _LOGGER.error("Malformed login response: %s", self.login_response)
+            # The response can hold access and refresh tokens, so describe
+            # its shape instead of logging it.
+            if isinstance(self.login_response, dict):
+                shape = f"fields {sorted(self.login_response)}"
+            else:
+                shape = f"type {type(self.login_response).__name__}"
+            _LOGGER.error("Malformed login response: %s", shape)
             raise TokenRefreshFailed from error
         return True
 
