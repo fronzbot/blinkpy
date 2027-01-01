@@ -287,6 +287,18 @@ class TestAuth(IsolatedAsyncioTestCase):
             await self.auth.refresh_tokens()
         self.assertTrue(self.auth.is_errored)
 
+    async def test_non_json_body_is_not_logged(self):
+        """Test a non-JSON response body stays out of the log."""
+        fake_resp = mresp.MockResponse({}, 200, raise_error=ContentTypeError)
+        fake_resp.text = mock.AsyncMock(return_value="<html>token=secret-value</html>")
+        with self.assertLogs("blinkpy.auth", level="WARNING") as logs:
+            with self.assertRaises(BlinkBadResponse):
+                await self.auth.validate_response(fake_resp, True)
+        output = "\n".join(logs.output)
+        self.assertNotIn("secret-value", output)
+        self.assertIn("status 200", output)
+        self.assertIn("31 characters", output)
+
     @mock.patch("blinkpy.auth.Auth.login")
     async def test_malformed_login_response_is_not_logged(self, mock_login):
         """Test a malformed login response keeps its tokens out of the log."""

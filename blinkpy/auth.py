@@ -276,7 +276,13 @@ class Auth:
         except (AttributeError, ValueError) as error:
             raise BlinkBadResponse from error
         except ContentTypeError as error:
-            _LOGGER.warning("Got text for JSON response: %s", await response.text())
+            # The body is not logged: it can hold account data or tokens.
+            body = await response.text()
+            _LOGGER.warning(
+                "Got text for JSON response: status %s, %s characters",
+                response.status,
+                len(body),
+            )
             raise BlinkBadResponse from error
 
         self.is_errored = False
