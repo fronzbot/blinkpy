@@ -441,7 +441,9 @@ class Blink:
         """Merge all sync camera dicts into one."""
         combined = CaseInsensitiveDict({})
         for sync in self.sync:
-            combined = util.merge_dicts(combined, self.sync[sync].cameras)
+            combined = CaseInsensitiveDict(
+                util.merge_dicts(combined, self.sync[sync].cameras)
+            )
         return combined
 
     async def save(self, file_name):
