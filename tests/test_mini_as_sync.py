@@ -48,6 +48,15 @@ class TestBlinkSyncModule(IsolatedAsyncioTestCase):
         self.assertTrue("test" in owl.cameras)
         self.assertEqual(owl.cameras["test"].__class__, BlinkCameraMini)
 
+    async def test_owl_with_same_name_on_another_network(self, mock_resp):
+        """Test that the info is not read from a namesake on another network."""
+        owl = self.blink.sync["test"]
+        response = self.blink.homescreen["owls"][0]
+        other = {**response, "id": 5, "network_id": 7, "enabled": False}
+        self.blink.homescreen = {"owls": [other, response]}
+        self.assertEqual(await owl.get_camera_info(2), response)
+        self.assertTrue(owl.status)
+
     def test_owl_arm_from_network(self, mock_resp):
         """Test that owl arm state reflects the network armed state."""
         owl = self.blink.sync["test"]
