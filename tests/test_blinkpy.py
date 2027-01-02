@@ -331,6 +331,17 @@ class TestBlinkSetup(IsolatedAsyncioTestCase):
         self.assertEqual(combined["fizz"], "buzz")
         self.assertEqual(combined["bar"], "foo")
 
+    def test_merge_cameras_case_insensitive(self):
+        """Test that merged cameras are found regardless of case."""
+        self.blink.sync = {
+            "foo": MockSync({"Front Door": 1}),
+            "bar": MockSync({"Garage": 2}),
+        }
+        combined = self.blink.merge_cameras()
+        self.assertEqual(combined["front door"], 1)
+        self.assertEqual(combined["GARAGE"], 2)
+        self.assertEqual(list(combined), ["Front Door", "Garage"])
+
     @mock.patch("blinkpy.blinkpy.BlinkOwl.start")
     async def test_initialize_blink_minis(self, mock_start):
         """Test blink mini initialization."""
